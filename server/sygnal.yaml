@@ -1,0 +1,47 @@
+# Sygnal (Matrix push gateway, element-hq/sygnal, AGPL-3.0): turns continuwuity's push requests into
+# Web Push messages for phones and browsers that turned on "Push notifications" in Spear.
+# continuwuity reaches it at https://<SPEAR_HOST>/_matrix/push/v1/notify (Caddy routes that one path
+# here). The VAPID private key is generated on the server into server/push/ (git-ignored).
+log:
+  setup:
+    version: 1
+    formatters:
+      normal:
+        format: "%(asctime)s %(levelname)-5s %(name)s %(message)s"
+    handlers:
+      stdout:
+        class: "logging.StreamHandler"
+        formatter: "normal"
+        stream: "ext://sys.stdout"
+    loggers:
+      sygnal.access:
+        propagate: false
+        handlers: ["stdout"]
+        level: "WARNING"
+      sygnal:
+        propagate: false
+        handlers: ["stdout"]
+        level: "INFO"
+    root:
+      handlers: ["stdout"]
+      level: "INFO"
+    disable_existing_loggers: false
+  access:
+    x_forwarded_for: false
+http:
+  bind_addresses: ['127.0.0.1']
+  port: 5000
+apps:
+  io.spear.web:
+    type: webpush
+    vapid_private_key: /keys/vapid_private.pem
+    # Sent to push services as the operator contact (they don't verify it).
+    vapid_contact_email: admin@spear.invalid
+    # Only ever deliver to the big browser/phone push services, never to arbitrary servers.
+    allowed_endpoints:
+      - "fcm.googleapis.com"
+      - "updates.push.services.mozilla.com"
+      - "*.notify.windows.com"
+      - "web.push.apple.com"
+      - "*.push.apple.com"
+    ttl: 900

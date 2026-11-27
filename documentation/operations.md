@@ -1,0 +1,106 @@
+# Running it day to day
+
+[← README](../README.md) · [Features](features.md) · [Architecture](architecture.md) · [Repository map](repository-map.md) · [Setting up a server](setup.md) · [Configuration reference](configuration.md) · [Running it day to day](operations.md) · [Security model](security.md) · [Troubleshooting](troubleshooting.md) · [Developing](development.md)
+
+## Deploying an update
+
+```bash
+cd ~/Spear && git pull
+cd server
+docker compose build cinny api caddy   # only what changed
+docker compose up -d
+```
+
+- If the [`Caddyfile`](../server/Caddyfile) changed, run `docker compose up -d --force-recreate caddy`. It is
+  mounted from the host, and `git pull` replaces the file, which the running container doesn't notice.
+- Restarting `continuwuity` drops anyone halfway through signing up; avoid it while friends are registering.
+- After a client update, people may need to close every Spear tab once so the new service worker takes over.
+
+## Invite codes and accounts
+
+- Settings → Account → **Invite codes** (admins only) makes a code that works for 2 hours, for any number of
+  signups, then is deleted. **Copy signup link** gives a link with the code filled in.
+- Without a valid code, the server refuses every signup.
+- Admin commands are typed in the server's admin room, e.g. `!admin users list`,
+  `!admin users reset-password <user> <password>`, `!admin token issue --max-age 2h`.
+
+## Backups
+
+[`backup.sh`](../server/backup.sh) stops continuwuity for a few seconds, archives the database, soundboard clips,
+bot trackers and `.env` into `~/spear-backups`, keeps the newest `KEEP` of each, then runs
+[`offsite-backup.sh`](../server/offsite-backup.sh), which encrypts new archives with age and uploads them with rsync.
+
+```cron
+30 4 * * 0 cd $HOME/Spear/server && KEEP=4 ./backup.sh >> $HOME/spear-backups/backup.log 2>&1
+```
+
+- Use a dedicated SSH key restricted on the receiving machine to write-only uploads (`rrsync -wo` in its
+  `authorized_keys`), so a compromised server can't read or delete old backups. Prune old files on the receiver.
+- Keep the age **private** key off the server, and keep a second copy of it somewhere safe. Without it the
+  backups can't be restored.
+- Restore steps are in the header of [`backup.sh`](../server/backup.sh); decrypt first with
+  `age -d -i <private-key-file> <file>.age > <file>`.
+
+## Moving to a new machine
+
+The data is small (tens of MB for a friend group), so a move takes under a minute of downtime:
+
+1. On the new machine: Docker, Tailscale, clone the repository, copy `.env` (adjust `DOCKER_GID`), run
+   `docker compose build`.
+2. On the old machine: `docker compose stop`.
+3. Copy the volumes `server_continuwuity_data`, `server_spear_sounds`, `server_spear_bots`, `server_caddy_data`
+   and `server_caddy_config`, e.g. `docker run --rm -v <vol>:/d caddy:2.11.9 tar c -C /d .` piped into the same
+   command with `tar x` on the new machine.
+4. On the new machine: `docker compose up -d`.
+5. Re-run [`setup-relay.sh`](../relay/setup-relay.sh) with the new machine's Tailscale IP (or update your port
+   forwards).
+6. Move the backup cron job and the offsite SSH key. Keep the old machine's data until the new one has run for a
+   while.
+
+## Push notifications
+
+1. Generate the Web Push key pair on the server (the private key never leaves it; `server/push/` is git-ignored):
+   ```bash
+   cd ~/Spear/server && mkdir -p push && chmod 700 push
+   openssl ecparam -name prime256v1 -genkey -noout -out push/vapid_private.pem && chmod 644 push/vapid_private.pem
+   echo "SPEAR_VAPID_PUBLIC=$(openssl ec -in push/vapid_private.pem -pubout -outform DER | tail -c 65 | base64 -w0 | tr '+/' '-_' | tr -d '=')" >> .env
+   docker compose up -d sygnal caddy
+   ```
+2. Each person turns on **Push notifications** per device. continuwuity sends notifications to
+   `https://<domain>/_matrix/push/v1/notify` (Caddy routes only that path to Sygnal), and Sygnal delivers them only to
+   the big push services listed in [`sygnal.yaml`](../server/sygnal.yaml). Push payloads are encrypted for the device;
+   in encrypted rooms they contain who wrote where, not the message.
+
+Changing the key pair invalidates every device's subscription; people turn push off and on again.
+
+## Monitoring and alerts
+
+[`watchdog.sh`](../server/watchdog.sh) runs every minute from cron on both the server and the relay, so each watches
+the other. After `FAIL_AFTER` failed runs in a row it sends one alert to an [ntfy](https://ntfy.sh) topic, and one
+when the check recovers. Install the ntfy app and subscribe to your topic.
+
+- **Relay checks:** the chat server and the call service through the same path friends use.
+- **Server checks:** the public address (DNS, relay and back), that every Compose service is running, disk space,
+  and that the newest backup is at most 8 days old.
+
+Configuration goes in `~/.config/spear-watchdog.conf` on each machine (mode 600); the format is in the script's
+header. Treat the topic name like a password.
+
+## Game servers
+
+Members start and stop games on the **Games** page. Each runs as a container named `spear-game-<id>` with its
+world in a Docker volume of the same name. To add a game, add an entry to [`games.json`](../server/games.json) (image,
+ports, environment, memory limit, join instructions) and run `docker compose up -d api`. spear-api only ever runs
+what this file lists. Game ports must be forwarded (relay argument or router) to be reachable from outside.
+
+## Bots
+
+The Bots page needs a bot account and, for the Steam bot, a Steam Web API key:
+
+1. Make an invite code and register a normal account for the bot (e.g. `steambot`).
+2. Put its access token in `SPEAR_STEAMBOT_TOKEN` and the Steam key in `SPEAR_STEAM_KEY`, then
+   `docker compose up -d api`. The log should show `bots: signed in as @steambot:…`.
+3. The **Bots** space is created the first time someone opens the Bots page.
+
+Tracked Steam profiles need **My profile** and **Game details** set to Public in Steam's privacy settings. Lobby
+links appear only in games that use Steam's own lobby system; in-game room codes can't be detected.

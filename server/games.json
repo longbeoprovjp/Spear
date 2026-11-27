@@ -1,0 +1,32 @@
+{
+  "_comment": "Game servers friends can start from the Games page. Admin-only: spear-api runs exactly these images with these settings, nothing else. Values starting with $ are read from server/.env. {host} in 'join' becomes SPEAR_HOST.",
+  "games": [
+    {
+      "id": "luanti",
+      "name": "Luanti",
+      "description": "Free, open-source voxel sandbox (formerly Minetest). No account needed. Client: luanti.org or your distro's 'luanti' package.",
+      "image": "lscr.io/linuxserver/luanti:5.17.0-ls49",
+      "ports": [{ "port": 30000, "proto": "udp" }],
+      "env": { "PUID": "1000", "PGID": "1000", "CLI_ARGS": "--gameid devtest" },
+      "volume": "/config/.minetest",
+      "memory_mb": 1024,
+      "join": "Luanti → Join Game → Address {host}, Port 30000. Pick any name and password the first time."
+    },
+    {
+      "id": "minecraft",
+      "name": "Minecraft (Java)",
+      "description": "Paper server, latest release.",
+      "image": "itzg/minecraft-server:2026.11.0-java25",
+      "ports": [{ "port": 25565, "proto": "tcp" }],
+      "env": { "EULA": "$SPEAR_MINECRAFT_EULA", "TYPE": "PAPER", "MEMORY": "3G", "MOTD": "Spear" },
+      "volume": "/data",
+      "memory_mb": 4096,
+      "requires": {
+        "env": "SPEAR_MINECRAFT_EULA",
+        "equals": "TRUE",
+        "message": "An admin must accept the Minecraft EULA (https://aka.ms/MinecraftEULA) by setting SPEAR_MINECRAFT_EULA=TRUE in server/.env."
+      },
+      "join": "Minecraft → Multiplayer → Add Server → {host}"
+    }
+  ]
+}

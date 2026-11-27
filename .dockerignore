@@ -1,0 +1,6 @@
+# Docker build context is the repo root for the web client (client/spear.Dockerfile).
+**/node_modules
+**/dist
+**/.git
+api/target
+server/.env

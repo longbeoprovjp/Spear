@@ -1,0 +1,52 @@
+# Features
+
+[← README](../README.md) · [Features](features.md) · [Architecture](architecture.md) · [Repository map](repository-map.md) · [Setting up a server](setup.md) · [Configuration reference](configuration.md) · [Running it day to day](operations.md) · [Security model](security.md) · [Troubleshooting](troubleshooting.md) · [Developing](development.md)
+
+Each feature links to the code that implements it.
+
+## Chat and accounts
+
+| Feature | What it does | Code |
+|---|---|---|
+| Encrypted chat | Channels (rooms), servers (spaces) and direct messages. Each new channel chooses end-to-end encryption (on by default) or open history for newcomers; existing rooms can turn it on in Room settings → General | upstream Cinny + continuwuity, [`CreateRoom.tsx`](../client/src/app/features/create-room/CreateRoom.tsx) |
+| Auto-join | Everyone joins every public channel and space automatically, like a Discord server; rooms you leave stay left | [`SpearAutoJoin.tsx`](../client/src/app/pages/client/SpearAutoJoin.tsx) |
+| Invite codes | Admins make signup codes that expire after 2 hours (Settings → Account → Invite codes); there is no permanent code | [`invites.ts`](../client/src/app/plugins/spear/invites.ts), [`SpearAccount.tsx`](../client/src/app/features/settings/account/SpearAccount.tsx) |
+| Find people by name | Invite dialog and "new direct message" suggest people by display name or username, and accept a bare username | [`UserSearchInput.tsx`](../client/src/app/components/user-search/UserSearchInput.tsx) |
+| Profile extras | Pronouns on profile cards, password change, GIF avatars that animate | [`SpearAccount.tsx`](../client/src/app/features/settings/account/SpearAccount.tsx), [`profile.ts`](../client/src/app/plugins/spear/profile.ts), [`sw.ts`](../client/src/sw.ts) |
+| Signup fixes | Usernames are lowercased; a failed signup step gets a fresh session instead of "Invalid request" | [`PasswordRegisterForm.tsx`](../client/src/app/pages/auth/register/PasswordRegisterForm.tsx) |
+
+## Media
+
+| Feature | What it does | Code |
+|---|---|---|
+| GIF search | GIF button in the message box; search goes through our server, so the GIF provider never sees users; saved GIFs from sticker packs | [`GifPicker.tsx`](../client/src/app/features/room/GifPicker.tsx), [`api/src/gifs.rs`](../api/src/gifs.rs) |
+| Gallery | Every picture, GIF, video and link from your channels, filterable by type, sender and channel; open full size or jump to the message | [`Gallery.tsx`](../client/src/app/pages/client/gallery/Gallery.tsx), [`gallery.ts`](../client/src/app/plugins/spear/gallery.ts) |
+| Large uploads | Upload limit set by `SPEAR_MAX_UPLOAD` (default 1 GiB) | [`docker-compose.yml`](../server/docker-compose.yml) |
+
+## Calls
+
+| Feature | What it does | Code |
+|---|---|---|
+| Voice and video | Element Call embedded in Cinny's call rooms; in encrypted rooms the media is end-to-end encrypted and the server only forwards it | [`element-call/`](../element-call/) |
+| HiDPI screen share | 1440p120 H.264 at 35 Mbps with 1080p60 and 720p30 layers for weaker viewers; 4K viewers get the full 1440p | [`spearScreenShare.ts`](../element-call/src/livekit/spearScreenShare.ts) |
+| Stream stats | Overlay on screen-share tiles: resolution, frame rate, codec, hardware/software decode | [`SpearStreamStats.tsx`](../element-call/src/tile/SpearStreamStats.tsx) |
+| Soundboard | Upload short clips (10 s, 1 MB); play them into a call from the speaker button in the call bar | [`Soundboard.tsx`](../client/src/app/pages/client/soundboard/Soundboard.tsx), [`SoundboardButton.tsx`](../client/src/app/features/call/SoundboardButton.tsx), [`spearSoundboard.ts`](../element-call/src/livekit/spearSoundboard.ts), [`api/src/sounds.rs`](../api/src/sounds.rs) |
+| Watch Together | A room type with a shared player above the voice call: YouTube, SoundCloud, direct video/audio links and uploaded files play in sync for everyone, with a shared queue; anyone can play, pause, seek and skip. Sync messages are encrypted in encrypted rooms | [`WatchPanel.tsx`](../client/src/app/features/watch/WatchPanel.tsx), [`WatchPlayers.tsx`](../client/src/app/features/watch/WatchPlayers.tsx), [`watch.ts`](../client/src/app/plugins/spear/watch.ts) |
+| Stream test page | `/test`: a bare LiveKit page for measuring screen-share quality outside Matrix | [`web/index.html`](../web/index.html) |
+
+## Notifications and safety
+
+| Feature | What it does | Code |
+|---|---|---|
+| Push notifications | Notifications on phones and browsers while Spear is closed (Settings → Notifications → Popups & Sound → Push notifications). Uses Web Push through our own [Sygnal](https://github.com/element-hq/sygnal) push gateway; on iPhone it needs the Home Screen app | [`push.ts`](../client/src/app/plugins/spear/push.ts), [`sw.ts`](../client/src/sw.ts), [`sygnal.yaml`](../server/sygnal.yaml) |
+| Message popups | Small card in a corner you choose when a message arrives in another chat; click to jump to it | [`SpearPopups.tsx`](../client/src/app/pages/client/SpearPopups.tsx), [`SpearPopupSettings.tsx`](../client/src/app/features/settings/notifications/SpearPopupSettings.tsx) |
+| Notification sounds | Two original sounds synthesized in the browser (no audio files), or Cinny's classic | [`notifySound.ts`](../client/src/app/plugins/spear/notifySound.ts) |
+| Link safety | Every external link is checked before it opens: look-alike domains, brand impersonation, raw IPs, shorteners, installer downloads, plus known phishing lists checked on our server | [`linkSafety.ts`](../client/src/app/plugins/spear/linkSafety.ts), [`SpearLinkGuard.tsx`](../client/src/app/pages/client/SpearLinkGuard.tsx), [`api/src/links.rs`](../api/src/links.rs) |
+
+## Games and bots
+
+| Feature | What it does | Code |
+|---|---|---|
+| Game servers | Games page: any member can start or stop the game servers listed in `games.json` (Luanti and Minecraft included) | [`Games.tsx`](../client/src/app/pages/client/games/Games.tsx), [`api/src/games.rs`](../api/src/games.rs), [`games.json`](../server/games.json) |
+| Bots page | Set up your own trackers: pick a bot, name it, choose **Only me** or **Everyone can join**; each tracker is a room where the bot posts | [`Bots.tsx`](../client/src/app/pages/client/bots/Bots.tsx), [`api/src/bots.rs`](../api/src/bots.rs) |
+| Steam bot | Posts when a player starts or stops a Steam game, and a **Join lobby** link when they open a Steam lobby | [`api/src/steam.rs`](../api/src/steam.rs) |

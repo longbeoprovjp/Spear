@@ -1,0 +1,136 @@
+/*
+Spear: soundboard. The host client (our Cinny fork) sends `io.spear.play_sound` with a
+short audio clip; we play it into the call as one extra audio track (source "Unknown",
+which MatrixAudioRenderer already plays for everyone). It's published like any other
+track, so LiveKit's end-to-end encryption covers it, and the microphone is never touched.
+
+SPDX-License-Identifier: AGPL-3.0-only
+*/
+
+import { type IWidgetApiRequest } from "matrix-widget-api";
+import {
+  type LocalTrackPublication,
+  type Room as LivekitRoom,
+  Track,
+} from "livekit-client";
+import { logger } from "matrix-js-sdk/lib/logger";
+
+import { widget } from "../widget";
+
+export const SPEAR_PLAY_SOUND_ACTION = "io.spear.play_sound";
+
+const MAX_BYTES = 1024 * 1024;
+const MAX_SECONDS = 10;
+const MAX_CONCURRENT = 3;
+/** Clips are mixed at this level so they don't drown out voices. */
+const SEND_GAIN = 0.7;
+/** How loud the sender hears their own clip locally. */
+const LOCAL_GAIN = 0.5;
+
+interface PlaySoundData {
+  /** Base64-encoded audio file (ogg, mp3, wav, webm, m4a). */
+  audio: string;
+  name?: string;
+}
+
+let room: LivekitRoom | undefined;
+let ctx: AudioContext | undefined;
+let mixBus: GainNode | undefined;
+let publication: LocalTrackPublication | undefined;
+let publishing: Promise<void> | undefined;
+let playing = 0;
+
+/** Called by Publisher when a call connects/disconnects. */
+export function attachSoundboardRoom(lkRoom: LivekitRoom): void {
+  room = lkRoom;
+}
+
+export function detachSoundboardRoom(lkRoom: LivekitRoom): void {
+  if (room !== lkRoom) return;
+  const pub = publication;
+  publication = undefined;
+  publishing = undefined;
+  room = undefined;
+  if (pub?.track) {
+    lkRoom.localParticipant.unpublishTrack(pub.track).catch(() => undefined);
+  }
+  ctx?.close().catch(() => undefined);
+  ctx = undefined;
+  mixBus = undefined;
+  playing = 0;
+}
+
+async function ensurePublished(lkRoom: LivekitRoom): Promise<AudioContext> {
+  if (!ctx || ctx.state === "closed") {
+    ctx = new AudioContext();
+    mixBus = ctx.createGain();
+    mixBus.gain.value = SEND_GAIN;
+    publication = undefined;
+    publishing = undefined;
+  }
+  if (ctx.state === "suspended") await ctx.resume();
+  if (!publishing) {
+    const dest = ctx.createMediaStreamDestination();
+    mixBus!.connect(dest);
+    const [mediaTrack] = dest.stream.getAudioTracks();
+    publishing = lkRoom.localParticipant
+      .publishTrack(mediaTrack, {
+        name: "soundboard",
+        source: Track.Source.Unknown,
+        // Clips are music/effects, not speech: keep every frame and full quality.
+        dtx: false,
+        red: false,
+      })
+      .then((pub) => {
+        publication = pub;
+      });
+  }
+  await publishing;
+  return ctx;
+}
+
+function decodeBase64(b64: string): ArrayBuffer {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+async function play(data: PlaySoundData): Promise<void> {
+  const lkRoom = room;
+  if (!lkRoom) throw new Error("Not in a call");
+  if (typeof data.audio !== "string" || data.audio.length > (MAX_BYTES * 4) / 3 + 4) {
+    throw new Error("Sound is too large");
+  }
+  if (playing >= MAX_CONCURRENT) throw new Error("Too many sounds at once");
+
+  const audioCtx = await ensurePublished(lkRoom);
+  const buffer = await audioCtx.decodeAudioData(decodeBase64(data.audio));
+  if (buffer.duration > MAX_SECONDS + 0.5) throw new Error("Sound is longer than 10 seconds");
+
+  const source = audioCtx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(mixBus!);
+  const local = audioCtx.createGain();
+  local.gain.value = LOCAL_GAIN;
+  source.connect(local).connect(audioCtx.destination);
+
+  playing++;
+  source.onended = (): void => {
+    playing = Math.max(0, playing - 1);
+    source.disconnect();
+    local.disconnect();
+  };
+  source.start();
+}
+
+// Listen for the host's requests (the action is whitelisted in widget.ts).
+widget?.lazyActions.on(SPEAR_PLAY_SOUND_ACTION, (ev: CustomEvent<IWidgetApiRequest>) => {
+  const request = ev.detail;
+  play(request.data as unknown as PlaySoundData)
+    .then(() => widget!.api.transport.reply(request, {}))
+    .catch((e: Error) => {
+      logger.warn("Soundboard: could not play", e);
+      widget!.api.transport.reply(request, { error: { message: e.message } });
+    });
+});

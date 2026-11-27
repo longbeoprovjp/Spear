@@ -1,0 +1,45 @@
+# ---- secrets: never commit ----
+# server settings (LiveKit keys, invite code, DuckDNS token, API keys)
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+# Web Push private key (generated on the server)
+server/push/
+# keys, certificates and tokens
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*token*.txt
+*-password*.txt
+# the upstream call app's public test certificates for local development are fine
+!element-call/backend/dev_tls_*.key
+
+# ---- data and backups: stay on the server ----
+backups/
+*-backups/
+*.tar.gz
+*.age
+*.sqlite
+*.sqlite3
+*.db
+
+# ---- private notes: keep local ----
+/docs/
+
+# ---- build output and dependencies ----
+api/target/
+**/node_modules/
+client/dist/
+element-call/dist/
+
+# ---- editors and OS ----
+/.vscode/
+/.idea/
+*.swp
+.DS_Store

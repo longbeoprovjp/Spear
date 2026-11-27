@@ -1,0 +1,207 @@
+# Global options.
+{
+	servers {
+		# Behind the internet relay (relay/setup-relay.sh), the relay sends each visitor's real IP
+		# in a PROXY protocol header. Only the relay's tailnet IP is trusted to send it
+		# (SPEAR_PROXY_ALLOW); from anywhere else (LAN, Tailscale) the header is ignored and
+		# plain connections work as before.
+		listener_wrappers {
+			proxy_protocol {
+				timeout 5s
+				allow {$SPEAR_PROXY_ALLOW:127.0.0.1/32}
+			}
+			tls
+		}
+		# No HTTP/3: it runs over UDP, which the relay doesn't forward for 443.
+		protocols h1 h2
+	}
+	# rate_limit comes from the caddy-ratelimit plugin; run it before any handler.
+	order rate_limit before basic_auth
+}
+
+# Certificates (SPEAR_TLS):
+#   internal = self-signed (IP testing; browsers warn, and image loading breaks)
+#   public   = Let's Encrypt, proven over ports 80/443 (needs them reachable from the internet)
+#   dns      = Let's Encrypt, proven through DuckDNS (DUCKDNS_TOKEN). Needs no open ports, so it
+#              also works while the domain points at a LAN address.
+(tls_internal) {
+	tls internal
+}
+(tls_public) {
+}
+(tls_dns) {
+	tls {
+		dns duckdns {$DUCKDNS_TOKEN}
+	}
+}
+
+{$SPEAR_HOST} {
+	# Browsers require HTTPS for screen sharing. SPEAR_TLS picks the certificate (see above).
+	import tls_{$SPEAR_TLS:internal}
+
+	# Which local address to listen on. 0.0.0.0 = all; set SPEAR_BIND in .env to one IP
+	# if something else (e.g. Tailscale) already holds port 443 on another interface.
+	bind {$SPEAR_BIND}
+
+	# Matrix discovery. Clients learn the homeserver URL and the MatrixRTC (LiveKit) focus;
+	# lk-jwt-service uses m.server to find continuwuity when it verifies a caller.
+	handle /.well-known/matrix/client {
+		header Content-Type application/json
+		header Access-Control-Allow-Origin *
+		respond `{"m.homeserver":{"base_url":"https://{$SPEAR_HOST}"},"org.matrix.msc4143.rtc_foci":[{"type":"livekit","livekit_service_url":"https://{$SPEAR_HOST}"}]}`
+	}
+	handle /.well-known/matrix/server {
+		header Content-Type application/json
+		respond `{"m.server":"{$SPEAR_HOST}:443"}`
+	}
+
+	# Bot protection: per-IP limits on the endpoints that check a password or an invite code.
+	# continuwuity has no login rate limiting of its own. {remote_host} is the visitor's real IP
+	# (the relay passes it in the PROXY header). Everyone at one house shares an IP, so the limits
+	# leave room for a few people signing up together. Over the limit = HTTP 429, which Cinny shows
+	# as "rate-limited by server, please try after some time".
+	rate_limit {
+		# Log the visitor's address when a limit is hit (docker compose logs caddy | grep rate_limit).
+		log_key
+		# Overall cap per visitor, on top of the relay's connection limits. Opening the app or
+		# scrolling the Gallery fast is a few hundred requests a minute (and a household shares
+		# one address); floods from a script are far above this.
+		zone all_requests {
+			key {remote_host}
+			events 3000
+			window 1m
+		}
+		zone login {
+			match {
+				method POST
+				path /_matrix/client/*/login
+			}
+			key {remote_host}
+			events 10
+			window 5m
+		}
+		# Signup, username availability and invite-token checks (several requests per signup).
+		zone register {
+			match {
+				path /_matrix/client/*/register /_matrix/client/*/register/*
+			}
+			key {remote_host}
+			events 40
+			window 10m
+		}
+		# Password change and account deactivation both ask for the current password.
+		zone account {
+			match {
+				method POST
+				path /_matrix/client/*/account/password /_matrix/client/*/account/deactivate
+			}
+			key {remote_host}
+			events 5
+			window 10m
+		}
+		# /test page: checks the shared invite code.
+		zone invite_token {
+			match {
+				method POST
+				path /api/token
+			}
+			key {remote_host}
+			events 10
+			window 10m
+		}
+		# GIF search spends the KLIPY key's hourly quota; keep one person from using it all.
+		# Link-safety lookups (one per clicked link).
+		zone link_check {
+			match {
+				path /api/links/check
+			}
+			key {remote_host}
+			events 120
+			window 1m
+		}
+		zone gif_search {
+			match {
+				path /api/gifs/search
+			}
+			key {remote_host}
+			events 60
+			window 10m
+		}
+	}
+	# Matrix-shaped error body for limited requests, so any Matrix client understands it.
+	handle_errors 429 {
+		header Content-Type application/json
+		respond `{"errcode":"M_LIMIT_EXCEEDED","error":"Too many attempts. Wait a few minutes and try again."}` 429
+	}
+
+	# Private server: block Matrix federation except the OpenID check lk-jwt-service needs
+	# to confirm a caller is a real user here.
+	@federation {
+		path /_matrix/federation/* /_matrix/key/*
+		not path /_matrix/federation/v1/openid/userinfo
+	}
+	handle @federation {
+		respond `{"errcode":"M_FORBIDDEN","error":"Federation is disabled."}` 403
+	}
+
+	# Sygnal push gateway: continuwuity posts here (through the public address) to deliver push
+	# notifications. Only this one path; Sygnal only delivers to known push services.
+	@push {
+		method POST
+		path /_matrix/push/v1/notify
+	}
+	handle @push {
+		reverse_proxy 127.0.0.1:5000
+	}
+	# The public key the app needs to subscribe to push (not a secret).
+	handle /spear-push.json {
+		header Content-Type application/json
+		respond `{"public_key":"{$SPEAR_VAPID_PUBLIC}","app_id":"io.spear.web","gateway":"https://{$SPEAR_HOST}/_matrix/push/v1/notify"}`
+	}
+
+	# continuwuity: chat, accounts, E2EE key exchange
+	handle /_matrix/* {
+		reverse_proxy 127.0.0.1:8008
+	}
+
+	# lk-jwt-service: swaps a Matrix OpenID token for a LiveKit join token (voice/video calls)
+	@lkjwt path /sfu/get* /get_token* /healthz*
+	handle @lkjwt {
+		reverse_proxy 127.0.0.1:8081
+	}
+
+	# LiveKit signaling (media itself goes direct over UDP 7882 / TCP 7881), plus its
+	# server API (/twirp), which lk-jwt-service uses to create call rooms. The API needs
+	# the LiveKit secret, so exposing the path is safe.
+	@livekit path /rtc* /twirp/*
+	handle @livekit {
+		reverse_proxy 127.0.0.1:7880
+	}
+
+	# spear-api: invite-code tokens for the stream test page
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	# Milestone 1 stream test page, now at /test
+	handle /vendor/* {
+		root * /srv/web
+		file_server
+	}
+	handle /test {
+		root * /srv/web
+		rewrite * /index.html
+		file_server
+	}
+
+	# Cinny config: only our homeserver, no public community suggestions.
+	handle /config.json {
+		header Content-Type application/json
+		respond `{"defaultHomeserver":0,"homeserverList":["{$SPEAR_HOST}"],"allowCustomHomeservers":false,"featuredCommunities":{"openAsDefault":false,"spaces":[],"rooms":[],"servers":[]},"hashRouter":{"enabled":false,"basename":"/"}}`
+	}
+
+	# Everything else: Cinny web client (chat UI + Element Call voice/video rooms)
+	handle {
+		reverse_proxy 127.0.0.1:8090
+	}
+}

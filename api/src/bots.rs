@@ -1,0 +1,526 @@
+//! Bots: trackers that people set up for themselves on the Bots page. Each tracker is a room
+//! created by a bot account, named by its owner, either private ("Only me") or shared (listed for
+//! everyone and shown in the Bots space). The bot posts alerts there; Cinny notifies as usual.
+//!
+//! Privacy: tracker rooms are invite-only and only the bot may invite (power level 100), so a
+//! private tracker can only ever contain its owner and the bot. Shared trackers are joined
+//! through the Bots page (the bot sends the invite). Tracker rooms are not end-to-end encrypted:
+//! other users can't read private ones, but the server (its admin) technically can.
+//!
+//! Storage: one JSON file in SPEAR_BOTS_DIR. Bot account token: SPEAR_STEAMBOT_TOKEN.
+
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use axum::{
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Redirect, Response},
+    Json,
+};
+use rand::RngCore;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio::sync::Mutex;
+
+use crate::{err, steam, ApiError, AppState};
+
+pub const MAX_PER_USER: usize = 10;
+const MAX_NAME_CHARS: usize = 40;
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Visibility {
+    Private,
+    Shared,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Tracker {
+    pub id: String,
+    pub kind: String,
+    pub owner: String,
+    pub name: String,
+    pub visibility: Visibility,
+    pub room_id: String,
+    pub paused: bool,
+    pub created: u64,
+    /// Kind-specific settings. steam: { "steam_id", "persona" }.
+    pub config: Value,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Store {
+    space_id: Option<String>,
+    trackers: Vec<Tracker>,
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Percent-encode one URL path segment (room ids contain '!' and ':').
+fn enc(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+pub fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// The bot's Matrix account, talking to continuwuity on localhost.
+pub struct Matrix {
+    base: String,
+    token: String,
+    pub user_id: String,
+    http: reqwest::Client,
+    txn: AtomicU64,
+}
+
+impl Matrix {
+    async fn connect(addr: &str, token: String) -> Result<Self, String> {
+        let http = reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
+        let mut m = Self { base: format!("http://{addr}/_matrix/client/v3"), token, user_id: String::new(), http, txn: AtomicU64::new(now() * 1000) };
+        m.user_id = m.call(reqwest::Method::GET, "/account/whoami", None).await?["user_id"]
+            .as_str()
+            .ok_or("whoami: no user_id")?
+            .to_string();
+        Ok(m)
+    }
+
+    async fn call(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, String> {
+        let mut req = self.http.request(method, format!("{}{path}", self.base)).bearer_auth(&self.token);
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        let res = req.send().await.map_err(|e| format!("chat server: {e}"))?;
+        let status = res.status();
+        let v: Value = res.json().await.unwrap_or(Value::Null);
+        if status.is_success() {
+            Ok(v)
+        } else {
+            Err(format!("{status}: {}", v["error"].as_str().unwrap_or("request failed")))
+        }
+    }
+
+    async fn create_room(&self, body: Value) -> Result<String, String> {
+        let v = self.call(reqwest::Method::POST, "/createRoom", Some(body)).await?;
+        v["room_id"].as_str().map(str::to_string).ok_or_else(|| "createRoom: no room_id".into())
+    }
+
+    async fn put_state(&self, room: &str, typ: &str, key: &str, content: Value) -> Result<(), String> {
+        self.call(reqwest::Method::PUT, &format!("/rooms/{}/state/{}/{}", enc(room), enc(typ), enc(key)), Some(content)).await.map(|_| ())
+    }
+
+    pub async fn notice(&self, room: &str, text: &str, html: &str) -> Result<(), String> {
+        let txn = self.txn.fetch_add(1, Ordering::Relaxed);
+        let body = json!({ "msgtype": "m.notice", "body": text, "format": "org.matrix.custom.html", "formatted_body": html });
+        self.call(reqwest::Method::PUT, &format!("/rooms/{}/send/m.room.message/spear{txn}", enc(room)), Some(body)).await.map(|_| ())
+    }
+
+    async fn invite(&self, room: &str, user: &str) -> Result<(), String> {
+        self.call(reqwest::Method::POST, &format!("/rooms/{}/invite", enc(room)), Some(json!({ "user_id": user }))).await.map(|_| ())
+    }
+
+    async fn kick(&self, room: &str, user: &str, reason: &str) -> Result<(), String> {
+        self.call(reqwest::Method::POST, &format!("/rooms/{}/kick", enc(room)), Some(json!({ "user_id": user, "reason": reason }))).await.map(|_| ())
+    }
+
+    async fn leave(&self, room: &str) -> Result<(), String> {
+        self.call(reqwest::Method::POST, &format!("/rooms/{}/leave", enc(room)), Some(json!({}))).await.map(|_| ())
+    }
+
+    /// Joined and invited users of a room.
+    async fn members(&self, room: &str) -> Result<Vec<String>, String> {
+        let v = self.call(reqwest::Method::GET, &format!("/rooms/{}/members", enc(room)), None).await?;
+        Ok(v["chunk"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter(|e| matches!(e["content"]["membership"].as_str(), Some("join" | "invite")))
+                    .filter_map(|e| e["state_key"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+}
+
+pub struct Bots {
+    pub matrix: Option<Matrix>,
+    pub steam_key: Option<String>,
+    pub host: String,
+    pub http: reqwest::Client,
+    file: PathBuf,
+    store: Mutex<Store>,
+}
+
+impl Bots {
+    pub async fn load(dir: &str, matrix_addr: &str, host: String) -> Arc<Self> {
+        let dir = PathBuf::from(dir);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            eprintln!("bots: can't create {}: {e}", dir.display());
+        }
+        let file = dir.join("bots.json");
+        let store: Store = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+
+        let matrix = match std::env::var("SPEAR_STEAMBOT_TOKEN").ok().filter(|t| !t.trim().is_empty()) {
+            None => {
+                eprintln!("bots: SPEAR_STEAMBOT_TOKEN not set; bots are off");
+                None
+            }
+            // After a reboot the chat server may still be starting; keep trying for ~2 minutes.
+            Some(token) => {
+                let mut signed_in = None;
+                for attempt in 1..=40 {
+                    match Matrix::connect(matrix_addr, token.trim().to_string()).await {
+                        Ok(m) => {
+                            eprintln!("bots: signed in as {}", m.user_id);
+                            signed_in = Some(m);
+                            break;
+                        }
+                        Err(e) if attempt == 40 => eprintln!("bots: bot sign-in failed, bots are off: {e}"),
+                        Err(_) => tokio::time::sleep(Duration::from_secs(3)).await,
+                    }
+                }
+                signed_in
+            }
+        };
+        let steam_key = std::env::var("SPEAR_STEAM_KEY").ok().map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+        if steam_key.is_none() {
+            eprintln!("bots: SPEAR_STEAM_KEY not set; the Steam bot is off");
+        }
+        let http = reqwest::Client::builder().user_agent("Spear/1.0").timeout(Duration::from_secs(20)).build().expect("http client");
+        Arc::new(Self { matrix, steam_key, host, http, file, store: Mutex::new(store) })
+    }
+
+    async fn save(&self, store: &Store) -> Result<(), ApiError> {
+        let tmp = self.file.with_extension("json.tmp");
+        let text = serde_json::to_vec_pretty(store).expect("serializable");
+        tokio::fs::write(&tmp, text).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("save failed: {e}")))?;
+        tokio::fs::rename(&tmp, &self.file).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("save failed: {e}")))
+    }
+
+    fn bot(&self) -> Result<&Matrix, ApiError> {
+        self.matrix.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, "bots aren't set up on this server yet"))
+    }
+
+    /// Active (not paused) trackers of one kind, for the workers.
+    pub async fn active(&self, kind: &str) -> Vec<Tracker> {
+        self.store.lock().await.trackers.iter().filter(|t| t.kind == kind && !t.paused).cloned().collect()
+    }
+
+    /// The Bots space (created by the bot the first time it's needed; public, so everyone is
+    /// auto-joined to it).
+    async fn space(&self, store: &mut Store) -> Result<String, ApiError> {
+        if let Some(id) = &store.space_id {
+            return Ok(id.clone());
+        }
+        let bot = self.bot()?;
+        let id = bot
+            .create_room(json!({
+                "name": "Bots",
+                "topic": "Trackers people set up on the Bots page. Shared ones show up here.",
+                "creation_content": { "type": "m.space" },
+                "preset": "public_chat",
+                "visibility": "public",
+                "power_level_content_override": { "users": { bot.user_id.clone(): 100 }, "events_default": 100, "invite": 100 }
+            }))
+            .await
+            .map_err(|e| err(StatusCode::BAD_GATEWAY, &format!("couldn't create the Bots space: {e}")))?;
+        store.space_id = Some(id.clone());
+        self.save(store).await?;
+        Ok(id)
+    }
+
+    /// Show or hide a tracker room inside the Bots space.
+    async fn link_space(&self, store: &mut Store, room: &str, shared: bool) -> Result<(), ApiError> {
+        let space = self.space(store).await?;
+        let bot = self.bot()?;
+        let via = json!({ "via": [self.host.clone()] });
+        let (child, parent) = if shared { (via.clone(), via) } else { (json!({}), json!({})) };
+        bot.put_state(&space, "m.space.child", room, child).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
+        bot.put_state(room, "m.space.parent", &space, parent).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
+        Ok(())
+    }
+
+    pub async fn post(&self, room: &str, text: &str, html: &str) {
+        if let Some(bot) = &self.matrix {
+            if let Err(e) = bot.notice(room, text, html).await {
+                eprintln!("bots: posting to {room} failed: {e}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl Bots {
+    pub fn for_tests(host: &str) -> Self {
+        Self {
+            matrix: None,
+            steam_key: None,
+            host: host.into(),
+            http: reqwest::Client::new(),
+            file: PathBuf::from("/nonexistent/bots.json"),
+            store: Mutex::new(Store::default()),
+        }
+    }
+}
+
+fn clean_name(name: &str) -> Result<String, ApiError> {
+    let name: String = name.trim().chars().filter(|c| !c.is_control()).collect();
+    if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
+        return Err(err(StatusCode::BAD_REQUEST, &format!("give the bot a name of 1-{MAX_NAME_CHARS} characters")));
+    }
+    Ok(name)
+}
+
+fn new_id() -> String {
+    let mut b = [0u8; 8];
+    rand::rng().fill_bytes(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn catalog(bots: &Bots) -> Value {
+    json!([
+        {
+            "kind": "steam",
+            "name": "Steam",
+            "description": "Posts when someone starts or stops a Steam game, and a Join link when they open a lobby (in games that use Steam lobbies).",
+            "available": bots.matrix.is_some() && bots.steam_key.is_some(),
+        }
+    ])
+}
+
+/// What the Bots page shows: the catalog, your trackers, and other people's shared ones.
+pub async fn list(State(app): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let user = app.auth.authorize(&headers).await?;
+    let mut store = app.bots.store.lock().await;
+    // First visit after the bot is set up: create the Bots space so everyone gets it.
+    if app.bots.matrix.is_some() && store.space_id.is_none() {
+        if let Err(e) = app.bots.space(&mut store).await {
+            eprintln!("bots: {}", e.1 .0["error"]);
+        }
+    }
+    let mine: Vec<&Tracker> = store.trackers.iter().filter(|t| t.owner == user).collect();
+    let shared: Vec<&Tracker> = store.trackers.iter().filter(|t| t.owner != user && t.visibility == Visibility::Shared).collect();
+    Ok(Json(json!({
+        "ready": app.bots.matrix.is_some(),
+        "bot_user": app.bots.matrix.as_ref().map(|m| m.user_id.clone()),
+        "space_id": store.space_id,
+        "catalog": catalog(&app.bots),
+        "mine": mine,
+        "shared": shared,
+        "max_per_user": MAX_PER_USER,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct CreateRequest {
+    kind: String,
+    name: String,
+    visibility: Visibility,
+    #[serde(default)]
+    config: Value,
+}
+
+pub async fn create(State(app): State<Arc<AppState>>, headers: HeaderMap, Json(req): Json<CreateRequest>) -> Result<Json<Value>, ApiError> {
+    let user = app.auth.authorize(&headers).await?;
+    let bots = &app.bots;
+    let bot = bots.bot()?;
+    let name = clean_name(&req.name)?;
+    {
+        let store = bots.store.lock().await;
+        if store.trackers.iter().filter(|t| t.owner == user).count() >= MAX_PER_USER {
+            return Err(err(StatusCode::BAD_REQUEST, &format!("you can have up to {MAX_PER_USER} trackers; delete one first")));
+        }
+    }
+
+    let (config, topic, intro) = match req.kind.as_str() {
+        "steam" => {
+            let key = bots.steam_key.as_deref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, "the Steam bot isn't set up yet"))?;
+            let input = req.config["profile"].as_str().unwrap_or_default();
+            let player = steam::resolve_player(&bots.http, key, input).await?;
+            let topic = format!("Steam activity of {}", player.persona);
+            let intro = format!(
+                "I'll post here when {} starts or stops a Steam game, and a Join link when they open a lobby. \
+                 Their Steam profile and game details must stay public for this to work.",
+                player.persona
+            );
+            (json!({ "steam_id": player.steam_id, "persona": player.persona }), topic, intro)
+        }
+        _ => return Err(err(StatusCode::BAD_REQUEST, "unknown bot")),
+    };
+
+    let room_id = bot
+        .create_room(json!({
+            "name": name,
+            "topic": topic,
+            "preset": "private_chat",
+            "invite": [user],
+            "initial_state": [
+                { "type": "m.room.history_visibility", "state_key": "", "content": { "history_visibility": "shared" } },
+                { "type": "m.room.guest_access", "state_key": "", "content": { "guest_access": "forbidden" } },
+                { "type": "io.spear.tracker", "state_key": "", "content": { "kind": req.kind } }
+            ],
+            // Only the bot can invite, kick or change settings; the owner can still chat.
+            "power_level_content_override": {
+                "users": { bot.user_id.clone(): 100, user.clone(): 50 },
+                "users_default": 0, "events_default": 0, "state_default": 100,
+                "invite": 100, "kick": 100, "ban": 100, "redact": 50
+            }
+        }))
+        .await
+        .map_err(|e| err(StatusCode::BAD_GATEWAY, &format!("couldn't create the room: {e}")))?;
+
+    // The name people gave this bot, shown on its messages in this room.
+    let _ = bot.put_state(&room_id, "m.room.member", &bot.user_id, json!({ "membership": "join", "displayname": name })).await;
+
+    let tracker = Tracker {
+        id: new_id(),
+        kind: req.kind.clone(),
+        owner: user,
+        name: name.clone(),
+        visibility: req.visibility,
+        room_id: room_id.clone(),
+        paused: false,
+        created: now(),
+        config,
+    };
+    {
+        let mut store = bots.store.lock().await;
+        if tracker.visibility == Visibility::Shared {
+            bots.link_space(&mut store, &room_id, true).await?;
+        }
+        store.trackers.push(tracker.clone());
+        bots.save(&store).await?;
+    }
+    bots.post(&room_id, &format!("Hi! I'm {name}. {intro}"), &format!("Hi! I'm <b>{}</b>. {}", escape_html(&name), escape_html(&intro))).await;
+    Ok(Json(json!(tracker)))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateRequest {
+    name: Option<String>,
+    visibility: Option<Visibility>,
+    paused: Option<bool>,
+}
+
+pub async fn update(
+    State(app): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<UpdateRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let user = app.auth.authorize(&headers).await?;
+    let bots = &app.bots;
+    let bot = bots.bot()?;
+    let mut store = bots.store.lock().await;
+    let idx = store.trackers.iter().position(|t| t.id == id).ok_or_else(|| err(StatusCode::NOT_FOUND, "no such tracker"))?;
+    if store.trackers[idx].owner != user {
+        return Err(err(StatusCode::FORBIDDEN, "only the person who set up this tracker can change it"));
+    }
+    let room = store.trackers[idx].room_id.clone();
+
+    if let Some(name) = req.name {
+        let name = clean_name(&name)?;
+        bot.put_state(&room, "m.room.name", "", json!({ "name": name })).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
+        let _ = bot.put_state(&room, "m.room.member", &bot.user_id, json!({ "membership": "join", "displayname": name })).await;
+        store.trackers[idx].name = name;
+    }
+    if let Some(vis) = req.visibility {
+        if vis != store.trackers[idx].visibility {
+            bots.link_space(&mut store, &room, vis == Visibility::Shared).await?;
+            if vis == Visibility::Private {
+                // "Only me" from now on: remove everyone except the owner.
+                let owner = store.trackers[idx].owner.clone();
+                for m in bot.members(&room).await.unwrap_or_default() {
+                    if m != owner && m != bot.user_id {
+                        let _ = bot.kick(&room, &m, "This tracker was made private").await;
+                    }
+                }
+            }
+            store.trackers[idx].visibility = vis;
+        }
+    }
+    if let Some(p) = req.paused {
+        store.trackers[idx].paused = p;
+    }
+    let t = store.trackers[idx].clone();
+    bots.save(&store).await?;
+    Ok(Json(json!(t)))
+}
+
+pub async fn remove(State(app): State<Arc<AppState>>, Path(id): Path<String>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let user = app.auth.authorize(&headers).await?;
+    let bots = &app.bots;
+    let bot = bots.bot()?;
+    let mut store = bots.store.lock().await;
+    let idx = store.trackers.iter().position(|t| t.id == id).ok_or_else(|| err(StatusCode::NOT_FOUND, "no such tracker"))?;
+    if store.trackers[idx].owner != user && !app.auth.is_admin(&user) {
+        return Err(err(StatusCode::FORBIDDEN, "only the person who set up this tracker can delete it"));
+    }
+    let t = store.trackers.remove(idx);
+    if t.visibility == Visibility::Shared {
+        let _ = bots.link_space(&mut store, &t.room_id, false).await;
+    }
+    bots.save(&store).await?;
+    drop(store);
+    // Close the room: everyone out, then the bot leaves, so it disappears from everyone's list.
+    for m in bot.members(&t.room_id).await.unwrap_or_default() {
+        if m != bot.user_id {
+            let _ = bot.kick(&t.room_id, &m, "This tracker was deleted").await;
+        }
+    }
+    let _ = bot.leave(&t.room_id).await;
+    Ok(Json(json!({ "deleted": t.id })))
+}
+
+/// Join someone's shared tracker (or re-join your own): the bot sends you an invite.
+pub async fn join(State(app): State<Arc<AppState>>, Path(id): Path<String>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let user = app.auth.authorize(&headers).await?;
+    let bots = &app.bots;
+    let bot = bots.bot()?;
+    let t = {
+        let store = bots.store.lock().await;
+        store.trackers.iter().find(|t| t.id == id).cloned().ok_or_else(|| err(StatusCode::NOT_FOUND, "no such tracker"))?
+    };
+    if t.owner != user && t.visibility != Visibility::Shared {
+        return Err(err(StatusCode::NOT_FOUND, "no such tracker"));
+    }
+    // Already in or invited: invite fails, which is fine.
+    let _ = bot.invite(&t.room_id, &user).await;
+    Ok(Json(json!({ "room_id": t.room_id })))
+}
+
+#[derive(Deserialize)]
+pub struct SteamJoin {
+    app: Option<String>,
+    lobby: Option<String>,
+    id: Option<String>,
+    server: Option<String>,
+}
+
+/// "Join lobby" links in chat point here (chat only links http/https); this hands off to Steam.
+pub async fn steam_join(Query(q): Query<SteamJoin>) -> Response {
+    fn digits(s: &Option<String>) -> Option<&str> {
+        s.as_deref().filter(|v| !v.is_empty() && v.len() <= 20 && v.bytes().all(|b| b.is_ascii_digit()))
+    }
+    if let (Some(app), Some(lobby), Some(id)) = (digits(&q.app), digits(&q.lobby), digits(&q.id)) {
+        return Redirect::to(&format!("steam://joinlobby/{app}/{lobby}/{id}")).into_response();
+    }
+    if let Some(server) = q.server.as_deref().filter(|s| s.len() <= 32 && s.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b':')) {
+        return Redirect::to(&format!("steam://connect/{server}")).into_response();
+    }
+    (StatusCode::BAD_REQUEST, "not a valid Steam join link").into_response()
+}

@@ -1,0 +1,152 @@
+# Spear stack: chat (continuwuity + Cinny), calls (LiveKit + lk-jwt-service), stream test page.
+# Most services use host networking so WebRTC UDP works without NAT headaches (Linux only).
+# Run ./setup.sh once to create .env, then: docker compose up -d --build
+
+services:
+  livekit:
+    image: livekit/livekit-server:v1.13.10
+    network_mode: host
+    command: --config /etc/livekit.yaml
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
+      # Behind the internet relay: the relay's public IP, so clients send media there
+      # (it forwards UDP 7882 / TCP 7881 here over Tailscale). Empty = auto-detect (LAN).
+      NODE_IP: ${SPEAR_RELAY_IP:-}
+    volumes:
+      - ${SPEAR_LIVEKIT_CONFIG:-./livekit.yaml}:/etc/livekit.yaml:ro
+    restart: unless-stopped
+
+  # Matrix homeserver: accounts, servers (spaces), channels (rooms), E2EE messages.
+  continuwuity:
+    image: ghcr.io/continuwuity/continuwuity:v26.9.4
+    network_mode: host
+    environment:
+      # Permanent: user IDs become @name:<SPEAR_HOST>. Changing it later means wiping the database.
+      CONTINUWUITY_SERVER_NAME: ${SPEAR_HOST}
+      CONTINUWUITY_DATABASE_PATH: /var/lib/continuwuity
+      CONTINUWUITY_ADDRESS: 127.0.0.1
+      CONTINUWUITY_PORT: 8008
+      # Federation stays on only so lk-jwt-service can verify callers via /openid/userinfo.
+      # Caddy blocks every other federation path, so no outside server can talk to us.
+      CONTINUWUITY_ALLOW_FEDERATION: "true"
+      # Friends sign up with the same invite code as the test page.
+      CONTINUWUITY_ALLOW_REGISTRATION: "true"
+      # continuwuity appends a pride flag to every new account's display name by default.
+      CONTINUWUITY_NEW_USER_DISPLAYNAME_SUFFIX: ""
+      # Record real client IPs (admin-only: "!admin query users list-devices-metadata @user:host").
+      # Caddy appends the visitor's IP to X-Forwarded-For; the rightmost value can't be spoofed.
+      # Without this every device shows 127.0.0.1, because all requests arrive via Caddy.
+      CONTINUWUITY_ACCEPTED_IP_SOURCES: '["x_forwarded_for", "direct"]'
+      # No permanent signup code: admins make 2-hour codes in Settings -> Account -> Invite codes
+      # ("!admin token issue --max-age 2h"). With no valid code, the server refuses all signups.
+      # SPEAR_INVITE is now only the /test stream page's code.
+      # Largest upload (bytes). continuwuity holds about 2x the file in RAM while receiving it
+      # (measured: 300 MB upload -> ~600 MB), so keep this well under free memory.
+      # 1 GiB on the 8 GB Dell; 2 GiB (2147483648) once the server has 16 GB.
+      CONTINUWUITY_MAX_REQUEST_SIZE: ${SPEAR_MAX_UPLOAD:-1073741824}
+      CONTINUWUITY_MATRIX_RTC__FOCI: '[{ type = "livekit", livekit_service_url = "https://${SPEAR_HOST}" }]'
+      # New accounts join these rooms/spaces automatically (like a Discord invite link).
+      # Set SPEAR_AUTO_JOIN in .env, e.g. ["#lobby:chat.example.com"]. Targets must be public.
+      CONTINUWUITY_AUTO_JOIN_ROOMS: ${SPEAR_AUTO_JOIN:-[]}
+    volumes:
+      - continuwuity_data:/var/lib/continuwuity
+    restart: unless-stopped
+
+  # MatrixRTC authorization: checks you're a real user on our homeserver, hands out LiveKit tokens.
+  lk-jwt-service:
+    image: ghcr.io/element-hq/lk-jwt-service:0.10.0
+    network_mode: host
+    environment:
+      LIVEKIT_JWT_BIND: 127.0.0.1:8081
+      LIVEKIT_URL: wss://${SPEAR_HOST}
+      LIVEKIT_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_SECRET: ${LIVEKIT_API_SECRET}
+      LIVEKIT_FULL_ACCESS_HOMESERVERS: ${SPEAR_HOST}
+      # Needed only while Caddy uses its self-signed cert (SPEAR_TLS=internal).
+      # With a real domain set SPEAR_INSECURE_TLS= (empty) in .env to verify certificates.
+      LIVEKIT_INSECURE_SKIP_VERIFY_TLS: ${SPEAR_INSECURE_TLS-YES_I_KNOW_WHAT_I_AM_DOING}
+    # Reach our own Caddy directly instead of looping out through the relay and back.
+    extra_hosts:
+      - "${SPEAR_HOST}:127.0.0.1"
+    restart: unless-stopped
+
+  # Web client: our Cinny fork (../client, v4.12.8) with our Element Call fork
+  # (../element-call, v0.20.1) embedded. Nginx inside listens on 80, so it stays on the
+  # bridge network bound to localhost.
+  cinny:
+    build:
+      context: ..
+      dockerfile: client/spear.Dockerfile
+    ports:
+      - "127.0.0.1:8090:80"
+    restart: unless-stopped
+
+  # Invite-code tokens for /test, and the Games page backend.
+  api:
+    build: ../api
+    network_mode: host
+    environment:
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      SPEAR_INVITE: ${SPEAR_INVITE}
+      SPEAR_HOST: ${SPEAR_HOST}
+      SPEAR_MINECRAFT_EULA: ${SPEAR_MINECRAFT_EULA:-}
+      # GIF search: a free KLIPY key from partner.klipy.com/api-keys. Empty = search off.
+      SPEAR_KLIPY_KEY: ${SPEAR_KLIPY_KEY:-}
+      # Matrix ids that can delete anyone's soundboard sound, comma-separated.
+      SPEAR_ADMINS: ${SPEAR_ADMINS:-}
+      # Bots page: the Steam bot's account token and a Steam Web API key
+      # (steamcommunity.com/dev/apikey). Either empty = that bot is off.
+      SPEAR_STEAMBOT_TOKEN: ${SPEAR_STEAMBOT_TOKEN:-}
+      SPEAR_STEAM_KEY: ${SPEAR_STEAM_KEY:-}
+    # Docker access lets the API start/stop game servers. This is root-equivalent on the
+    # host if the API were compromised, so the API only ever acts on the games listed in
+    # games.json (admin-only file) and on containers named spear-game-<id>.
+    group_add:
+      - "${DOCKER_GID:-999}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./games.json:/etc/spear/games.json:ro
+      - spear_sounds:/var/lib/spear/sounds
+      - spear_bots:/var/lib/spear/bots
+    restart: unless-stopped
+
+  caddy:
+    # caddy:2.11.9 plus the DuckDNS plugin (see caddy.Dockerfile)
+    build:
+      context: .
+      dockerfile: caddy.Dockerfile
+    image: spear-caddy:2.11.9-duckdns
+    network_mode: host
+    environment:
+      SPEAR_HOST: ${SPEAR_HOST}
+      SPEAR_BIND: ${SPEAR_BIND:-0.0.0.0}
+      SPEAR_TLS: ${SPEAR_TLS:-internal}
+      SPEAR_PROXY_ALLOW: ${SPEAR_PROXY_ALLOW:-127.0.0.1/32}
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:-}
+      # Web Push public key the app subscribes with (see sygnal below). Empty = push off.
+      SPEAR_VAPID_PUBLIC: ${SPEAR_VAPID_PUBLIC:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../web:/srv/web:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+  # Push gateway for "Push notifications" (phones and browsers with Spear closed). See sygnal.yaml.
+  sygnal:
+    image: matrixdotorg/sygnal:v0.17.0
+    network_mode: host
+    environment:
+      SYGNAL_CONF: /etc/sygnal/sygnal.yaml
+    volumes:
+      - ./sygnal.yaml:/etc/sygnal/sygnal.yaml:ro
+      - ./push:/keys:ro
+    restart: unless-stopped
+
+volumes:
+  spear_sounds:
+  spear_bots:
+  caddy_data:
+  caddy_config:
+  continuwuity_data:
