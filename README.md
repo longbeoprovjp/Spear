@@ -11,9 +11,6 @@ It is built from open-source parts: [Matrix](https://matrix.org) (the chat proto
 client, forked here), [Element Call](https://github.com/element-hq/element-call) (calls, forked here) and
 [LiveKit](https://livekit.io) (call media), plus our own Rust service, **spear-api**, for everything Matrix doesn't do.
 
-> **Spear** is the name our own group gives its server, so that's the name you see in the app and the
-> screenshots. To use your own name, replace it in the client: `git grep -l Spear -- client` lists the files.
-
 ## Screenshots
 
 <p align="center"><img src="assets/screenshots/chat.jpg" alt="A text channel: messages, a shared picture with reactions, a reply, and the member list" width="900"></p>
@@ -25,8 +22,6 @@ client, forked here), [Element Call](https://github.com/element-hq/element-call)
 | ![Soundboard page with three clips](assets/screenshots/soundboard.jpg) | ![Game Servers page: Luanti and Minecraft](assets/screenshots/games.jpg) |
 
 <p align="center"><img src="assets/screenshots/phone.jpg" alt="The same channel on a phone" width="300"></p>
-
-<sub>Taken from a throwaway demo server with made-up people and messages.</sub>
 
 ## Documentation
 
@@ -45,7 +40,7 @@ client, forked here), [Element Call](https://github.com/element-hq/element-call)
 ## Quick links
 
 - **Start here:** [Features](documentation/features.md) for what it does, [Architecture](documentation/architecture.md) for how it works.
-- **Find code:** [Repository map](documentation/repository-map.md). Every Spear change in the forks is marked `Spear:`;
+- **Find code:** [Repository map](documentation/repository-map.md). Every change in the forks is marked `Spear:`;
   `git grep -lE "Spear:|Spear" -- client/src element-call/src` lists them.
 - **Run a server:** [Setting up a server](documentation/setup.md) → [Configuration reference](documentation/configuration.md) → [Running it day to day](documentation/operations.md).
 - **Something broke:** [Troubleshooting](documentation/troubleshooting.md).
@@ -69,6 +64,6 @@ client, forked here), [Element Call](https://github.com/element-hq/element-call)
 - Phishing lists: [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) (MIT) and the
   [OpenPhish community feed](https://openphish.com) (non-commercial use).
 
-Because the client is AGPL-3.0, anyone you serve it to over a network is entitled to its source code. Before
-offering Spear to people outside your own group, publish this repository and point the **Source Code** button in
-Settings → About ([`About.tsx`](client/src/app/features/settings/about/About.tsx)) at it.
+Because the client is AGPL-3.0, anyone you serve it to over a network is entitled to its source code. If you run
+a modified copy, point the **Source Code** button in Settings → About
+([`About.tsx`](client/src/app/features/settings/about/About.tsx)) at your source.

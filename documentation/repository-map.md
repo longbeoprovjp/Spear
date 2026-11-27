@@ -9,7 +9,7 @@
 | [`server/`](../server/) | Everything that runs on the home server: Docker Compose stack, Caddy config, setup, deploy and backup scripts |
 | [`api/`](../api/) | **spear-api**, our Rust service (Axum) |
 | [`client/`](../client/) | Our fork of Cinny v4.12.8: the Spear web app |
-| [`element-call/`](../element-call/) | Our fork of Element Call v0.20.1: the call UI embedded in Spear |
+| [`element-call/`](../element-call/) | Our fork of Element Call v0.20.1: the call UI embedded in the web app |
 | [`relay/`](../relay/) | Script that turns a small cloud VM into the internet entrance |
 | [`web/`](../web/) | The `/test` stream test page and its vendored LiveKit client |
 

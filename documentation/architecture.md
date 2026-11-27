@@ -7,7 +7,7 @@ Friends' browsers
       │ HTTPS 443 · call media 7881/tcp + 7882/udp · game ports
       ▼
 ┌──────────────┐  Tailscale (WireGuard)  ┌────────────────────────── home server (Docker) ──────────────────────────┐
-│ relay VM     │ ──────────────────────► │ Caddy ─┬─ /                 Cinny fork (Spear) + Element Call fork         │
+│ relay VM     │ ──────────────────────► │ Caddy ─┬─ /                 Cinny fork (web app) + Element Call fork         │
 │ (optional)   │  passes traffic through │ (TLS)  ├─ /_matrix/*        continuwuity   accounts, rooms, encrypted messages│
 │ HAProxy +    │  without decrypting it  │        ├─ /sfu/get …        lk-jwt-service call tokens for Matrix users     │
 │ nftables     │                         │        ├─ /rtc, /twirp      LiveKit        forwards encrypted call media    │
