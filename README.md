@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/spear-icon.svg" width="112" height="112" alt="Spear icon"></p>
+
 # Spear
 
 A self-hosted, end-to-end encrypted, Discord-style chat server for a group of friends: text channels,
@@ -9,7 +11,22 @@ It is built from open-source parts: [Matrix](https://matrix.org) (the chat proto
 client, forked here), [Element Call](https://github.com/element-hq/element-call) (calls, forked here) and
 [LiveKit](https://livekit.io) (call media), plus our own Rust service, **spear-api**, for everything Matrix doesn't do.
 
-> The repository is called **Spear**; **Spear** is the name of the app people use.
+> **Spear** is the name our own group gives its server, so that's the name you see in the app and the
+> screenshots. To use your own name, replace it in the client: `git grep -l Spear -- client` lists the files.
+
+## Screenshots
+
+<p align="center"><img src="assets/screenshots/chat.jpg" alt="A text channel: messages, a shared picture with reactions, a reply, and the member list" width="900"></p>
+
+| Voice call | Gallery |
+|---|---|
+| ![Four people in a voice room, cameras off](assets/screenshots/voice-call.jpg) | ![Gallery page: every picture shared in the channels](assets/screenshots/gallery.jpg) |
+| **Soundboard** | **Game servers** |
+| ![Soundboard page with three clips](assets/screenshots/soundboard.jpg) | ![Game Servers page: Luanti and Minecraft](assets/screenshots/games.jpg) |
+
+<p align="center"><img src="assets/screenshots/phone.jpg" alt="The same channel on a phone" width="300"></p>
+
+<sub>Taken from a throwaway demo server with made-up people and messages.</sub>
 
 ## Documentation
 
