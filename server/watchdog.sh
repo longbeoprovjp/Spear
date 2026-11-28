@@ -1,32 +1,57 @@
 #!/usr/bin/env bash
-# Spear watchdog: runs a few health checks and sends a phone alert through ntfy (ntfy.sh or your
-# own ntfy server) when one keeps failing, and again when it recovers. Run it every minute from
-# cron on the home server AND on the relay, so each machine watches the other:
+# Spear watchdog: runs a few health checks and sends a phone alert through a Telegram bot (and/or ntfy)
+# when one keeps failing, and again when it recovers. Run it every minute from cron on the home server AND
+# on the relay, so each machine watches the other:
 #
 #   * * * * * $HOME/Spear/server/watchdog.sh >/dev/null 2>&1
 #
 # Configuration: ~/.config/spear-watchdog.conf (mode 600), for example:
 #
-#   NTFY_URL=https://ntfy.sh/spear-<long random name>   # the "topic" you subscribe to in the ntfy app
+#   TELEGRAM_BOT_TOKEN=123456789:AA...                    # from @BotFather (/newbot)
+#   TELEGRAM_CHAT_ID=123456789                            # your chat with the bot (see documentation/operations.md)
+#   NTFY_URL=https://ntfy.sh/spear-<long random name>   # optional, instead of or as well as Telegram
 #   ROLE=server                                           # server or relay
 #   DOMAIN=chat.example.org
 #   FAIL_AFTER=3                                          # consecutive failed runs before alerting
 #
-# The topic name works like a password: anyone who knows it can read or send alerts.
+# The bot token and the ntfy topic name work like passwords: anyone who knows them can send alerts.
+#
+#   watchdog.sh --test   sends one test alert and exits
 set -uo pipefail
 
 CONF=${SPEAR_WATCHDOG_CONF:-$HOME/.config/spear-watchdog.conf}
 [[ -f $CONF ]] || { echo "no config at $CONF"; exit 1; }
 # shellcheck disable=SC1090
 source "$CONF"
-: "${NTFY_URL:?set NTFY_URL in $CONF}" "${ROLE:?set ROLE}" "${DOMAIN:?set DOMAIN}"
+: "${ROLE:?set ROLE}" "${DOMAIN:?set DOMAIN}"
+TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-} TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-} NTFY_URL=${NTFY_URL:-}
+[[ ( -n $TELEGRAM_BOT_TOKEN && -n $TELEGRAM_CHAT_ID ) || -n $NTFY_URL ]] ||
+  { echo "set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (or NTFY_URL) in $CONF"; exit 1; }
 FAIL_AFTER=${FAIL_AFTER:-3}
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/spear-watchdog
 mkdir -p "$STATE"
 
 notify() { # title, message, priority, tags
-  curl -fsS -m 15 -H "Title: $1" -H "Priority: $3" -H "Tags: $4" -d "$2" "$NTFY_URL" >/dev/null 2>&1 || true
+  local ok=1 icon=""
+  [[ $4 == rotating_light ]] && icon="🚨 "
+  [[ $4 == white_check_mark ]] && icon="✅ "
+  if [[ -n $TELEGRAM_BOT_TOKEN && -n $TELEGRAM_CHAT_ID ]]; then
+    # The URL (with the token) goes in through stdin, so it never shows in the process list.
+    curl -fsS -m 15 -K - --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$icon$1"$'\n'"$2" \
+      -d disable_web_page_preview=true >/dev/null 2>&1 \
+      <<<"url = \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\"" || ok=0
+  fi
+  if [[ -n $NTFY_URL ]]; then
+    curl -fsS -m 15 -H "Title: $1" -H "Priority: $3" -H "Tags: $4" -d "$2" "$NTFY_URL" >/dev/null 2>&1 || ok=0
+  fi
+  (( ok ))
 }
+
+if [[ ${1:-} == --test ]]; then
+  notify "Spear watchdog: test" "Alerts from the $ROLE reach this phone." default white_check_mark \
+    && echo sent || { echo "sending failed"; exit 1; }
+  exit 0
+fi
 
 # check <name> <description> <command...>
 check() {

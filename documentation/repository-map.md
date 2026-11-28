@@ -25,7 +25,7 @@
 | [`setup.sh`](../server/setup.sh) | Creates `.env` with fresh secrets |
 | [`go-public.sh`](../server/go-public.sh) | Switches a new install to its permanent domain and a real certificate (**starts a fresh database**) |
 | [`sygnal.yaml`](../server/sygnal.yaml) | Push gateway configuration (Web Push app, allowed push services) |
-| [`watchdog.sh`](../server/watchdog.sh) | Health checks with phone alerts through ntfy; runs on the server and the relay |
+| [`watchdog.sh`](../server/watchdog.sh) | Health checks with phone alerts through Telegram (or ntfy); runs on the server and the relay |
 | [`backup.sh`](../server/backup.sh) | Backs up the database, sounds, bot trackers and `.env`; restore steps in its header |
 | [`offsite-backup.sh`](../server/offsite-backup.sh) | Encrypts backups with [age](https://age-encryption.org) and uploads them to another machine |
 

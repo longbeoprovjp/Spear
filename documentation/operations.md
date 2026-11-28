@@ -76,15 +76,20 @@ Changing the key pair invalidates every device's subscription; people turn push 
 ## Monitoring and alerts
 
 [`watchdog.sh`](../server/watchdog.sh) runs every minute from cron on both the server and the relay, so each watches
-the other. After `FAIL_AFTER` failed runs in a row it sends one alert to an [ntfy](https://ntfy.sh) topic, and one
-when the check recovers. Install the ntfy app and subscribe to your topic.
+the other. After `FAIL_AFTER` failed runs in a row it sends one alert, and one when the check recovers, to a
+Telegram bot (and/or an [ntfy](https://ntfy.sh) topic):
+
+1. In Telegram, send `/newbot` to **@BotFather** and keep the token it gives you.
+2. Open your new bot and tap **Start**.
+3. Find your chat ID: open `https://api.telegram.org/bot<token>/getUpdates` and look for `"chat":{"id":...}`.
+4. Put `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in the config below, then run `server/watchdog.sh --test`.
 
 - **Relay checks:** the chat server and the call service through the same path friends use.
 - **Server checks:** the public address (DNS, relay and back), that every Compose service is running, disk space,
   and that the newest backup is at most 8 days old.
 
 Configuration goes in `~/.config/spear-watchdog.conf` on each machine (mode 600); the format is in the script's
-header. Treat the topic name like a password.
+header. Treat the bot token (and the ntfy topic name) like a password.
 
 ## Game servers
 
