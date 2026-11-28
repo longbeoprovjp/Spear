@@ -12,3 +12,4 @@
 | Bots page says bots aren't switched on | Check `docker compose logs api \| grep bots:`; the token or key is missing, or the bot account was deactivated |
 | Calls connect but there is no audio or video | UDP 7882 isn't reaching the server: check the relay or port forward, and that `SPEAR_RELAY_IP` is the public IP |
 | A Caddyfile change has no effect | `docker compose up -d --force-recreate caddy` |
+| After a reboot: links never get new phishing lists, GIF/Steam lookups fail, Caddy logs `lookup acme-v02... connection refused` | Containers started before the DNS settings were written (e.g. by Tailscale) and have no DNS server. Now: `docker compose up -d --force-recreate`. For good: `sudo bash server/setup-boot-order.sh` (Docker then waits for DNS at boot, and for the relay tunnel if the machine has one) |

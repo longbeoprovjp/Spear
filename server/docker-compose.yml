@@ -33,6 +33,8 @@ services:
       CONTINUWUITY_ALLOW_REGISTRATION: "true"
       # continuwuity appends a pride flag to every new account's display name by default.
       CONTINUWUITY_NEW_USER_DISPLAYNAME_SUFFIX: ""
+      # Names and avatars only for signed-in users (by default anyone could look up a profile).
+      CONTINUWUITY_REQUIRE_AUTH_FOR_PROFILE_REQUESTS: "true"
       # Record real client IPs (admin-only: "!admin query users list-devices-metadata @user:host").
       # Caddy appends the visitor's IP to X-Forwarded-For; the rightmost value can't be spoofed.
       # Without this every device shows 127.0.0.1, because all requests arrive via Caddy.
@@ -142,6 +144,12 @@ services:
     volumes:
       - ./sygnal.yaml:/etc/sygnal/sygnal.yaml:ro
       - ./push:/keys:ro
+    # The image's own health check calls curl, which the image doesn't have (always "unhealthy"); use its Python.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
 
 volumes:

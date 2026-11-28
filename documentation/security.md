@@ -18,6 +18,9 @@
   Tailscale and rate-limited SSH), per-visitor connection and packet-rate limits. A large DDoS from many machines
   can only be absorbed by the hosting provider.
 - **Federation** is blocked except the one endpoint the call service needs.
+- **Nothing to see without an account:** the room list and user profiles (names, avatars) need a signed-in user.
+  Without one, the only answers are the login and signup flows; "is this username taken" stays open for the
+  signup page and is rate-limited.
 - **Link safety**: links open only after checks; the phishing lists are downloaded to the server, so clicked links
   never go to a third party.
 - **Bots** only see rooms they are in. Only the bot can invite people into tracker rooms, so a private tracker

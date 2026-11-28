@@ -144,6 +144,19 @@
 		respond `{"errcode":"M_FORBIDDEN","error":"Federation is disabled."}` 403
 	}
 
+	# Room directory only for signed-in users. continuwuity answers it without a login (no setting
+	# to turn that off), which showed room names, member counts and room IDs to anyone. The app
+	# always sends its access token (Authorization header) when it lists rooms.
+	@public_rooms_anon {
+		path /_matrix/client/*/publicRooms
+		not header Authorization *
+		not query access_token=*
+	}
+	handle @public_rooms_anon {
+		header Content-Type application/json
+		respond `{"errcode":"M_MISSING_TOKEN","error":"Sign in to see the room list."}` 401
+	}
+
 	# Sygnal push gateway: continuwuity posts here (through the public address) to deliver push
 	# notifications. Only this one path; Sygnal only delivers to known push services.
 	@push {
