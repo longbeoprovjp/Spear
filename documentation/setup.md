@@ -53,7 +53,7 @@ HTTPS ends at the home server's Caddy, and call media is end-to-end encrypted. Y
    when one person streams 1440p120 to nine viewers). Pick the region between you and most of your friends.
 2. Put the home server and the VM on the same Tailscale network.
 3. Copy [`relay/setup-relay.sh`](../relay/setup-relay.sh) to the VM and run
-   `sudo ./setup-relay.sh <home-server-tailscale-ip> udp:30000 tcp:25565`. It installs Tailscale, HAProxy and
+   `sudo ./setup-relay.sh <home-server-tailscale-ip> tcp:25565`. It installs Tailscale, HAProxy and
    nftables, adds a firewall and per-visitor limits, and prints the VM's public and Tailscale IPs.
 4. On the home server, set in `.env`: `SPEAR_RELAY_IP=<VM public IP>` and `SPEAR_PROXY_ALLOW=<VM tailscale IP>/32`,
    then `docker compose up -d livekit caddy`.

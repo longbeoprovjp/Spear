@@ -7,7 +7,7 @@
 #   TCP 443        -> home :443 via HAProxy with a PROXY v2 header (keeps visitors' real IPs)
 #   TCP 80         -> home :80  via HAProxy, plain (Let's Encrypt checks and http->https)
 #   TCP 7881, UDP 7882 -> home LiveKit (call media), kernel forwarding (nftables DNAT)
-#   extra ports    -> home game servers, same way (default: udp:30000 Luanti, tcp:25565 Minecraft)
+#   extra ports    -> home game servers, same way (default: tcp:25565 Minecraft)
 #
 # Abuse protection (one attacker; a large DDoS from many machines needs the provider's protection):
 #   firewall: inbound only 80/443, Tailscale, and SSH limited to 4 new connections/min per address
@@ -17,7 +17,7 @@
 #
 # Usage (Ubuntu 22.04+/Debian 12+, as root):
 #   sudo ./setup-relay.sh <home-server-tailscale-ip> [proto:port ...]
-#   e.g. sudo ./setup-relay.sh 100.101.102.103 udp:30000 tcp:25565
+#   e.g. sudo ./setup-relay.sh 100.101.102.103 tcp:25565
 # Optional: TS_AUTHKEY=tskey-... to join the tailnet without the browser login.
 # Safe to re-run: it rewrites its own config each time.
 #
@@ -34,7 +34,7 @@ if [[ ! $HOME_IP =~ ^100\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 fi
 shift
 EXTRA=("$@")
-[[ ${#EXTRA[@]} -eq 0 ]] && EXTRA=(udp:30000 tcp:25565)
+[[ ${#EXTRA[@]} -eq 0 ]] && EXTRA=(tcp:25565)
 
 export DEBIAN_FRONTEND=noninteractive
 echo "==> Packages"

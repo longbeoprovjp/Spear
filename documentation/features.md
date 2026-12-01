@@ -29,10 +29,12 @@ Each feature links to the code that implements it.
 |---|---|---|
 | Voice and video | Element Call embedded in Cinny's call rooms; in encrypted rooms the media is end-to-end encrypted and the server only forwards it | [`element-call/`](../element-call/) |
 | HiDPI screen share | 1440p120 H.264 at 35 Mbps with 1080p60 and 720p30 layers for weaker viewers; 4K viewers get the full 1440p | [`spearScreenShare.ts`](../element-call/src/livekit/spearScreenShare.ts) |
+| Stream stats | A "Stats" switch next to the screen-share button (off by default, usable while a screen share is showing) puts resolution, fps, bitrate and codec on screen shares, for you only | [`StreamStatsSwitch.tsx`](../client/src/app/features/call/StreamStatsSwitch.tsx), [`SpearStreamStats.tsx`](../element-call/src/tile/SpearStreamStats.tsx), [`spearStreamStats.ts`](../element-call/src/livekit/spearStreamStats.ts) |
 | Stream stats | Overlay on screen-share tiles: resolution, frame rate, codec, hardware/software decode | [`SpearStreamStats.tsx`](../element-call/src/tile/SpearStreamStats.tsx) |
-| Soundboard | Upload short clips (10 s, 1 MB); play them into a call from the speaker button in the call bar | [`Soundboard.tsx`](../client/src/app/pages/client/soundboard/Soundboard.tsx), [`SoundboardButton.tsx`](../client/src/app/features/call/SoundboardButton.tsx), [`spearSoundboard.ts`](../element-call/src/livekit/spearSoundboard.ts), [`api/src/sounds.rs`](../api/src/sounds.rs) |
+| Soundboard | Upload clips (up to 2 min, 5 MB); play them into a call from the speaker button in the call bar, and stop the ones you started | [`Soundboard.tsx`](../client/src/app/pages/client/soundboard/Soundboard.tsx), [`SoundboardButton.tsx`](../client/src/app/features/call/SoundboardButton.tsx), [`spearSoundboard.ts`](../element-call/src/livekit/spearSoundboard.ts), [`api/src/sounds.rs`](../api/src/sounds.rs) |
+| Presence dots | Green (online), yellow (tab open, no input for 2 min, unless in a call), grey (offline) on avatars in member lists | [`SpearPresence.tsx`](../client/src/app/pages/client/SpearPresence.tsx), [`MemberPresence.tsx`](../client/src/app/components/presence/MemberPresence.tsx) |
+| Security page | Settings → Security (admins only): wrong and blocked logins, locked accounts, usernames bots tried, scans (/wp-admin, /.env, .php...), and the addresses and tools behind them, for the last 24 h, 7 or 30 days | [`Security.tsx`](../client/src/app/features/settings/security/Security.tsx), [`security.rs`](../api/src/security.rs) |
 | Watch Together | A room type with a shared player above the voice call: YouTube, SoundCloud, direct video/audio links and uploaded files play in sync for everyone, with a shared queue; anyone can play, pause, seek and skip. Sync messages are encrypted in encrypted rooms | [`WatchPanel.tsx`](../client/src/app/features/watch/WatchPanel.tsx), [`WatchPlayers.tsx`](../client/src/app/features/watch/WatchPlayers.tsx), [`watch.ts`](../client/src/app/plugins/spear/watch.ts) |
-| Stream test page | `/test`: a bare LiveKit page for measuring screen-share quality outside Matrix | [`web/index.html`](../web/index.html) |
 
 ## Notifications and safety
 
@@ -47,6 +49,6 @@ Each feature links to the code that implements it.
 
 | Feature | What it does | Code |
 |---|---|---|
-| Game servers | Games page: any member can start or stop the game servers listed in `games.json` (Luanti and Minecraft included) | [`Games.tsx`](../client/src/app/pages/client/games/Games.tsx), [`api/src/games.rs`](../api/src/games.rs), [`games.json`](../server/games.json) |
+| Game servers | Games page: any member can start or stop the game servers listed in `games.json` (Minecraft, Valheim, Terraria) | [`Games.tsx`](../client/src/app/pages/client/games/Games.tsx), [`api/src/games.rs`](../api/src/games.rs), [`games.json`](../server/games.json) |
 | Bots page | Set up your own trackers: pick a bot, name it, choose **Only me** or **Everyone can join**; each tracker is a room where the bot posts | [`Bots.tsx`](../client/src/app/pages/client/bots/Bots.tsx), [`api/src/bots.rs`](../api/src/bots.rs) |
 | Steam bot | Posts when a player starts or stops a Steam game, and a **Join lobby** link when they open a Steam lobby | [`api/src/steam.rs`](../api/src/steam.rs) |

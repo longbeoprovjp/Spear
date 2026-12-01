@@ -16,8 +16,8 @@ export type InviteCode = {
   expires?: Date;
 };
 
-const adminAlias = (mx: MatrixClient) => `#admins:${mx.getDomain()}`;
-const serverBot = (mx: MatrixClient) => `@conduit:${mx.getDomain()}`;
+export const adminAlias = (mx: MatrixClient) => `#admins:${mx.getDomain()}`;
+export const serverBot = (mx: MatrixClient) => `@conduit:${mx.getDomain()}`;
 
 /** The admin room if this user is joined to it (= is a server admin), otherwise undefined. */
 export async function findAdminRoom(mx: MatrixClient): Promise<Room | undefined> {

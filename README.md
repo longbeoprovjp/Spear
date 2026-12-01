@@ -44,7 +44,7 @@ client, forked here), [Element Call](https://github.com/element-hq/element-call)
   `git grep -lE "Spear:|Spear" -- client/src element-call/src` lists them.
 - **Run a server:** [Setting up a server](documentation/setup.md) → [Configuration reference](documentation/configuration.md) → [Running it day to day](documentation/operations.md).
 - **Something broke:** [Troubleshooting](documentation/troubleshooting.md).
-- **Main folders:** [`server/`](server/) · [`api/`](api/) · [`client/`](client/) · [`element-call/`](element-call/) · [`relay/`](relay/) · [`web/`](web/)
+- **Main folders:** [`server/`](server/) · [`api/`](api/) · [`client/`](client/) · [`element-call/`](element-call/) · [`relay/`](relay/)
 
 ## Licenses and credits
 
@@ -54,8 +54,6 @@ client, forked here), [Element Call](https://github.com/element-hq/element-call)
   ([`client/LICENSE`](client/LICENSE)).
 - [`element-call/`](element-call/) is a fork of [Element Call](https://github.com/element-hq/element-call),
   AGPL-3.0 ([`element-call/LICENSE-AGPL-3.0`](element-call/LICENSE-AGPL-3.0)).
-- [`web/vendor/`](web/vendor/) contains the LiveKit client, Apache-2.0
-  ([`LIVEKIT-LICENSE`](web/vendor/LIVEKIT-LICENSE)).
 - Server components: [continuwuity](https://continuwuity.org) (Apache-2.0),
   [LiveKit server](https://github.com/livekit/livekit) (Apache-2.0),
   [lk-jwt-service](https://github.com/element-hq/lk-jwt-service), [Caddy](https://caddyserver.com) (Apache-2.0)

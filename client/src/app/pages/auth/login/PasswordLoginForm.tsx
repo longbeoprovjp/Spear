@@ -18,7 +18,6 @@ import {
   config,
 } from 'folds';
 import FocusTrap from 'focus-trap-react';
-import { Link } from 'react-router-dom';
 import { MatrixError } from 'matrix-js-sdk';
 import { getMxIdLocalPart, getMxIdServer, isUserId } from '../../../utils/matrix';
 import { EMAIL_REGEX } from '../../../utils/regex';
@@ -35,7 +34,6 @@ import {
 } from './loginUtil';
 import { PasswordInput } from '../../../components/password-input';
 import { FieldError } from '../FiledError';
-import { getResetPasswordPath } from '../../pathUtils';
 import { stopPropagation } from '../../../utils/keyboard';
 
 function UsernameHint({ server }: { server: string }) {
@@ -174,7 +172,10 @@ export function PasswordLoginForm({ defaultUsername, defaultEmail }: PasswordLog
       passwordInput: HTMLInputElement;
     };
 
-    const username = usernameInput.value.trim();
+    // Spear: usernames are lowercase on the server (signup lowercases them too), but phones
+    // capitalise the first letter, and "Longinus" was refused as an unknown account.
+    const typed = usernameInput.value.trim();
+    const username = EMAIL_REGEX.test(typed) ? typed : typed.toLowerCase();
     const password = passwordInput.value;
     if (!username) {
       usernameInput.focus();
@@ -210,6 +211,10 @@ export function PasswordLoginForm({ defaultUsername, defaultEmail }: PasswordLog
           size="500"
           required
           outlined
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          autoComplete="username"
           after={<UsernameHint server={server} />}
         />
         {loginState.status === AsyncStatus.Error && (
@@ -248,9 +253,10 @@ export function PasswordLoginForm({ defaultUsername, defaultEmail }: PasswordLog
               )}
             </>
           )}
+          {/* Spear: the server has no email, so the email reset flow can't work. */}
           <Box grow="Yes" shrink="No" justifyContent="End">
             <Text as="span" size="T200" priority="400" align="Right">
-              <Link to={getResetPasswordPath(server)}>Forget Password?</Link>
+              Forgot your password? Ask an admin to reset it.
             </Text>
           </Box>
         </Box>

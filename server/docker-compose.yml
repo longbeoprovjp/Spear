@@ -35,13 +35,15 @@ services:
       CONTINUWUITY_NEW_USER_DISPLAYNAME_SUFFIX: ""
       # Names and avatars only for signed-in users (by default anyone could look up a profile).
       CONTINUWUITY_REQUIRE_AUTH_FOR_PROFILE_REQUESTS: "true"
+      # Presence dots: someone whose app stops talking to the server (crashed tab, laptop
+      # asleep) turns grey after this many seconds instead of the default 30 minutes.
+      CONTINUWUITY_PRESENCE_OFFLINE_TIMEOUT_S: ${SPEAR_PRESENCE_OFFLINE:-180}
       # Record real client IPs (admin-only: "!admin query users list-devices-metadata @user:host").
       # Caddy appends the visitor's IP to X-Forwarded-For; the rightmost value can't be spoofed.
       # Without this every device shows 127.0.0.1, because all requests arrive via Caddy.
       CONTINUWUITY_ACCEPTED_IP_SOURCES: '["x_forwarded_for", "direct"]'
       # No permanent signup code: admins make 2-hour codes in Settings -> Account -> Invite codes
       # ("!admin token issue --max-age 2h"). With no valid code, the server refuses all signups.
-      # SPEAR_INVITE is now only the /test stream page's code.
       # Largest upload (bytes). continuwuity holds about 2x the file in RAM while receiving it
       # (measured: 300 MB upload -> ~600 MB), so keep this well under free memory.
       # 1 GiB on the 8 GB Dell; 2 GiB (2147483648) once the server has 16 GB.
@@ -83,16 +85,17 @@ services:
       - "127.0.0.1:8090:80"
     restart: unless-stopped
 
-  # Invite-code tokens for /test, and the Games page backend.
+  # Games, soundboard, GIF search, link checks, bots, and the login guard.
   api:
     build: ../api
     network_mode: host
     environment:
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
-      SPEAR_INVITE: ${SPEAR_INVITE}
       SPEAR_HOST: ${SPEAR_HOST}
       SPEAR_MINECRAFT_EULA: ${SPEAR_MINECRAFT_EULA:-}
+      SPEAR_VALHEIM_PASSWORD: ${SPEAR_VALHEIM_PASSWORD:-}
+      SPEAR_TERRARIA_PASSWORD: ${SPEAR_TERRARIA_PASSWORD:-}
+      # Shared with the relay VPS (relay/install-relay-report.sh): its SSH and WireGuard report.
+      SPEAR_RELAY_REPORT_KEY: ${SPEAR_RELAY_REPORT_KEY:-}
       # GIF search: a free KLIPY key from partner.klipy.com/api-keys. Empty = search off.
       SPEAR_KLIPY_KEY: ${SPEAR_KLIPY_KEY:-}
       # Matrix ids that can delete anyone's soundboard sound, comma-separated.
@@ -111,6 +114,8 @@ services:
       - ./games.json:/etc/spear/games.json:ro
       - spear_sounds:/var/lib/spear/sounds
       - spear_bots:/var/lib/spear/bots
+      # Caddy's access log, read for the Security page (admins only).
+      - caddy_logs:/var/log/caddy:ro
     restart: unless-stopped
 
   caddy:
@@ -130,7 +135,7 @@ services:
       SPEAR_VAPID_PUBLIC: ${SPEAR_VAPID_PUBLIC:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ../web:/srv/web:ro
+      - caddy_logs:/var/log/caddy
       - caddy_data:/data
       - caddy_config:/config
     restart: unless-stopped
@@ -153,6 +158,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  caddy_logs:
   spear_sounds:
   spear_bots:
   caddy_data:

@@ -15,6 +15,7 @@ import { PowerChip } from './PowerChip';
 import { UserInviteAlert, UserBanAlert, UserModeration, UserKickAlert } from './UserModeration';
 import { useIgnoredUsers } from '../../hooks/useIgnoredUsers';
 import { useMembership } from '../../hooks/useMembership';
+import { useMemberUpdates } from '../../hooks/useMemberUpdates';
 import { Membership } from '../../../types/matrix/room';
 import { useRoomCreators } from '../../hooks/useRoomCreators';
 import { useRoomPermissions } from '../../hooks/useRoomPermissions';
@@ -51,6 +52,8 @@ export function UserRoomProfile({ userId }: UserRoomProfileProps) {
 
   const member = room.getMember(userId);
   const membership = useMembership(room, userId);
+  // Spear: re-read the avatar and name below when this member changes them.
+  useMemberUpdates(room, userId);
 
   const server = getMxIdServer(userId);
   const displayName = getMemberDisplayName(room, userId);

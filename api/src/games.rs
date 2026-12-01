@@ -3,7 +3,8 @@
 //! The catalog (server/games.json) is admin-controlled: callers only ever pick a game id,
 //! and spear-api runs exactly that image with exactly those settings via the Docker API.
 //! Each game gets a container `spear-game-<id>` and a volume `spear-game-<id>` for its
-//! world, so worlds survive stop/start and image upgrades.
+//! world (plus `spear-game-<id>-<path>` for each of `extra_volumes`), so worlds survive
+//! stop/start and image upgrades.
 
 use std::{collections::HashMap, env, sync::Arc};
 
@@ -35,6 +36,9 @@ pub struct Game {
     #[serde(default)]
     pub env: HashMap<String, String>,
     pub volume: Option<String>,
+    /// More container paths to keep between runs (e.g. downloaded server files).
+    #[serde(default)]
+    pub extra_volumes: Vec<String>,
     pub memory_mb: Option<u64>,
     pub requires: Option<Requirement>,
     #[serde(default)]
@@ -55,7 +59,10 @@ fn default_proto() -> String {
 #[derive(Deserialize, Clone)]
 pub struct Requirement {
     pub env: String,
-    pub equals: String,
+    /// The variable must equal this. Without it, it must just be set (and `min_length` long).
+    pub equals: Option<String>,
+    #[serde(default)]
+    pub min_length: usize,
     pub message: String,
 }
 
@@ -88,6 +95,44 @@ pub struct GameStatus {
 
 fn container(id: &str) -> String {
     format!("spear-game-{id}")
+}
+
+/// `valheim` + `/opt/valheim` -> `spear-game-valheim-opt-valheim`.
+fn extra_volume(id: &str, path: &str) -> String {
+    let p: String = path.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+    format!("{}-{}", container(id), p.trim_matches('-'))
+}
+
+/// The join text shown on the Games page: `{host}` becomes SPEAR_HOST and `{$VAR}` the value of
+/// that setting (e.g. the server password). Only signed-in members ever see it (`list` checks).
+fn fill_join(text: &str, host: &str) -> String {
+    let mut out = text.replace("{host}", host);
+    while let Some(start) = out.find("{$") {
+        let Some(len) = out[start..].find('}') else { break };
+        let value = env::var(&out[start + 2..start + len]).unwrap_or_default();
+        out.replace_range(start..start + len + 1, value.trim());
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extra_volume_names() {
+        assert_eq!(extra_volume("valheim", "/opt/valheim"), "spear-game-valheim-opt-valheim");
+    }
+
+    #[test]
+    fn join_text_fills_host_and_settings() {
+        env::set_var("SPEAR_TEST_JOIN_PW", " hunter22 ");
+        assert_eq!(
+            fill_join("{host}:2456 pw {$SPEAR_TEST_JOIN_PW} {$SPEAR_TEST_UNSET}.", "chat.example"),
+            "chat.example:2456 pw hunter22 ."
+        );
+        assert_eq!(fill_join("broken {$NO_END", "h"), "broken {$NO_END");
+    }
 }
 
 impl Games {
@@ -124,7 +169,11 @@ impl Games {
     fn unmet(game: &Game) -> Option<String> {
         let r = game.requires.as_ref()?;
         let have = env::var(&r.env).unwrap_or_default();
-        (have.trim() != r.equals).then(|| r.message.clone())
+        let ok = match &r.equals {
+            Some(want) => have.trim() == want,
+            None => have.trim().chars().count() >= r.min_length.max(1),
+        };
+        (!ok).then(|| r.message.clone())
     }
 
     async fn status_of(&self, game: &Game) -> GameStatus {
@@ -174,7 +223,7 @@ impl Games {
             name: game.name.clone(),
             description: game.description.clone(),
             status,
-            join: game.join.replace("{host}", &self.host),
+            join: fill_join(&game.join, &self.host),
             message,
         }
     }
@@ -198,7 +247,8 @@ impl Games {
             exposed.insert(key.clone(), json!({}));
             bindings.insert(key, json!([{ "HostPort": p.port.to_string() }]));
         }
-        let binds: Vec<String> = game.volume.iter().map(|path| format!("{}:{path}", container(&game.id))).collect();
+        let mut binds: Vec<String> = game.volume.iter().map(|path| format!("{}:{path}", container(&game.id))).collect();
+        binds.extend(game.extra_volumes.iter().map(|path| format!("{}:{path}", extra_volume(&game.id, path))));
         json!({
             "Image": game.image,
             "Env": env,

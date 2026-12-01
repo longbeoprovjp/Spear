@@ -41,8 +41,9 @@ export type GifPage = {
   page: number;
 };
 
-export const MAX_SOUND_SECONDS = 10;
+export const MAX_SOUND_SECONDS = 120;
 export const PLAY_SOUND_ACTION = 'io.spear.play_sound';
+export const STOP_SOUNDS_ACTION = 'io.spear.stop_sounds';
 
 async function apiFetch(mx: MatrixClient, path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
@@ -127,6 +128,88 @@ export async function playSoundInCall(
   if (reply?.error) throw new Error(reply.error.message ?? 'Could not play the sound');
 }
 
+/** Stops every soundboard clip you started in this call (for everyone). */
+export async function stopSoundsInCall(callEmbed: CallEmbed): Promise<void> {
+  await callEmbed.call.transport.send(STOP_SOUNDS_ACTION, {});
+}
+
+// Spear: Security page (admins only; api/src/security.rs).
+export type RelayReport = {
+  generated: number;
+  ssh: {
+    failed_24h: number;
+    failed_last_hour: number;
+    addresses: number;
+    top_addresses: { ip: string; count: number; first: number; last: number }[];
+    top_usernames: { username: string; count: number }[];
+    accepted: { ts: number; user: string; ip: string; method: string }[];
+  };
+  wireguard: {
+    up: boolean;
+    error?: string;
+    interface?: string;
+    peers?: {
+      endpoint: string | null;
+      allowed_ips: string;
+      latest_handshake: number | null;
+      rx_bytes: number;
+      tx_bytes: number;
+    }[];
+  };
+};
+
+export type SecurityKind =
+  | 'login_failed'
+  | 'login_blocked'
+  | 'probe'
+  | 'federation'
+  | 'rate_limited';
+export type SecurityReport = {
+  hours: number;
+  log_since: number | null;
+  requests_logged: number;
+  totals: Partial<Record<SecurityKind, number>>;
+  distinct_ips: number;
+  ips: {
+    ip: string;
+    total: number;
+    kinds: Partial<Record<SecurityKind, number>>;
+    first: number;
+    last: number;
+    user_agent: string;
+    paths: string[];
+  }[];
+  paths: { path: string; count: number }[];
+  days: { day: number; kinds: Partial<Record<SecurityKind, number>> }[];
+  login: {
+    locked: { username: string; misses: number; seconds_left: number }[];
+    usernames_tried: { username: string; misses: number }[];
+  };
+  now: number;
+  relay: {
+    enabled: boolean;
+    /** When the latest relay report arrived (null = none since spear-api started). */
+    received?: number | null;
+    report?: RelayReport;
+  };
+};
+
+export async function getSecurityReport(mx: MatrixClient, hours: number): Promise<SecurityReport> {
+  return (await apiFetch(mx, `/security/report?hours=${hours}`)).json();
+}
+
+/** Whether you're an Spear admin (SPEAR_ADMINS), asked once per session. */
+let adminCheck: Promise<boolean> | undefined;
+export function isSpearAdmin(mx: MatrixClient): Promise<boolean> {
+  adminCheck ??= listSounds(mx)
+    .then((l) => l.admin)
+    .catch(() => {
+      adminCheck = undefined;
+      return false;
+    });
+  return adminCheck;
+}
+
 /** Empty query = trending. */
 export async function searchGifs(mx: MatrixClient, q: string, page = 1): Promise<GifPage> {
   const params = new URLSearchParams({ q, page: String(page) });
@@ -139,7 +222,11 @@ export async function downloadGif(gif: GifResult): Promise<File> {
   if (!res.ok) throw new Error('Could not download the GIF');
   const blob = await res.blob();
   const ext = gif.full.mime === 'image/webp' ? 'webp' : 'gif';
-  const base = (gif.title || 'gif').replace(/[^\w\- ]+/g, '').trim().slice(0, 40) || 'gif';
+  const base =
+    (gif.title || 'gif')
+      .replace(/[^\w\- ]+/g, '')
+      .trim()
+      .slice(0, 40) || 'gif';
   return new File([blob], `${base}.${ext}`, { type: gif.full.mime });
 }
 
@@ -194,7 +281,9 @@ export async function updateTracker(
   id: string,
   change: { name?: string; visibility?: BotVisibility; paused?: boolean }
 ): Promise<Tracker> {
-  return (await apiFetch(mx, `/bots/trackers/${encodeURIComponent(id)}`, jsonInit('PATCH', change))).json();
+  return (
+    await apiFetch(mx, `/bots/trackers/${encodeURIComponent(id)}`, jsonInit('PATCH', change))
+  ).json();
 }
 
 export async function deleteTracker(mx: MatrixClient, id: string): Promise<void> {
@@ -203,6 +292,8 @@ export async function deleteTracker(mx: MatrixClient, id: string): Promise<void>
 
 /** Asks the bot to invite you (shared trackers, or your own after leaving). Returns the room id. */
 export async function joinTracker(mx: MatrixClient, id: string): Promise<string> {
-  const res = await (await apiFetch(mx, `/bots/trackers/${encodeURIComponent(id)}/join`, { method: 'POST' })).json();
+  const res = await (
+    await apiFetch(mx, `/bots/trackers/${encodeURIComponent(id)}/join`, { method: 'POST' })
+  ).json();
   return res.room_id as string;
 }

@@ -13,3 +13,5 @@
 | Calls connect but there is no audio or video | UDP 7882 isn't reaching the server: check the relay or port forward, and that `SPEAR_RELAY_IP` is the public IP |
 | A Caddyfile change has no effect | `docker compose up -d --force-recreate caddy` |
 | After a reboot: links never get new phishing lists, GIF/Steam lookups fail, Caddy logs `lookup acme-v02... connection refused` | Containers started before the DNS settings were written (e.g. by Tailscale) and have no DNS server. Now: `docker compose up -d --force-recreate`. For good: `sudo bash server/setup-boot-order.sh` (Docker then waits for DNS at boot, and for the relay tunnel if the machine has one) |
+| Adding a sound says "permission denied" | The sounds volume is owned by root (e.g. after copying volumes to a new machine): `docker run --rm -v server_spear_sounds:/s caddy:2.11.9 chown -R 65534:65534 /s` |
+| "Too many wrong passwords for this account" | The login guard locked it after 5 misses (up to 30 min). To unlock everyone now: `docker compose restart api`; see who tried with `docker compose logs api \| grep login:` |

@@ -271,6 +271,10 @@ export function PasswordRegisterForm({
             size="500"
             outlined
             required
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            autoComplete="username"
           />
           {registerError?.errcode === RegisterError.UserTaken && (
             <FieldError message="This username is already taken." />

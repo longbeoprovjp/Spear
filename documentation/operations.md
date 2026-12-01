@@ -51,6 +51,9 @@ The data is small (tens of MB for a friend group), so a move takes under a minut
 3. Copy the volumes `server_continuwuity_data`, `server_spear_sounds`, `server_spear_bots`, `server_caddy_data`
    and `server_caddy_config`, e.g. `docker run --rm -v <vol>:/d caddy:2.11.9 tar c -C /d .` piped into the same
    command with `tar x` on the new machine.
+   Copying as root leaves the sounds and bots volumes owned by root, and spear-api (user 65534) then can't save
+   ("permission denied" when adding a sound). Give them back afterwards:
+   `docker run --rm -v server_spear_sounds:/s -v server_spear_bots:/b caddy:2.11.9 chown -R 65534:65534 /s /b`
 4. On the new machine: `docker compose up -d`.
 5. Re-run [`setup-relay.sh`](../relay/setup-relay.sh) with the new machine's Tailscale IP (or update your port
    forwards).
@@ -109,3 +112,11 @@ The Bots page needs a bot account and, for the Steam bot, a Steam Web API key:
 
 Tracked Steam profiles need **My profile** and **Game details** set to Public in Steam's privacy settings. Lobby
 links appear only in games that use Steam's own lobby system; in-game room codes can't be detected.
+
+## Relay report (Security page)
+
+The relay sends its SSH login attempts and WireGuard tunnel status to Settings → Security every 5 minutes.
+Set it up once: put a random key in `server/.env` as `SPEAR_RELAY_REPORT_KEY` (`openssl rand -hex 32`),
+`docker compose up -d api`, then on the relay:
+`sudo relay/install-relay-report.sh https://<SPEAR_HOST>/api/relay/report <the key>`.
+Check it there with `systemctl list-timers spear-relay-report.timer` and `journalctl -u spear-relay-report`.

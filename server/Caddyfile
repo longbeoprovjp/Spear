@@ -39,9 +39,42 @@
 	# Browsers require HTTPS for screen sharing. SPEAR_TLS picks the certificate (see above).
 	import tls_{$SPEAR_TLS:internal}
 
+	# Access log for the Security page (Settings -> Security, admins only; api/src/security.rs).
+	# Only requests that don't come from a signed-in Spear session are logged: bots, scanners,
+	# login attempts. Friends' chat traffic carries an access token and is skipped, and so are
+	# call connections (/rtc carries a call token in its URL). Caddy leaves out cookies and
+	# Authorization headers itself. Rolled at 20 MiB, 10 files kept.
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 20MiB
+			roll_keep 10
+			roll_uncompressed
+			mode 0644
+		}
+		format json
+	}
+	@authed header Authorization *
+	log_skip @authed
+	@call_signal path /rtc* /twirp/*
+	log_skip @call_signal
+
 	# Which local address to listen on. 0.0.0.0 = all; set SPEAR_BIND in .env to one IP
 	# if something else (e.g. Tailscale) already holds port 443 on another interface.
 	bind {$SPEAR_BIND}
+
+	# Security headers on every response:
+	#  - HSTS: browsers that have visited once always use HTTPS here (no downgrade on hostile Wi-Fi)
+	#  - frame-ancestors: other websites can't show Spear inside their page (click-jacking);
+	#    'self' keeps the embedded call view (Element Call in an iframe) working
+	#  - nosniff, referrer: no content-type guessing; links opened from chat don't send full URLs
+	#  - -Server: don't advertise the web server and its version
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		Content-Security-Policy "frame-ancestors 'self'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
 
 	# Matrix discovery. Clients learn the homeserver URL and the MatrixRTC (LiveKit) focus;
 	# lk-jwt-service uses m.server to find continuwuity when it verifies a caller.
@@ -89,6 +122,16 @@
 			events 40
 			window 10m
 		}
+		# "Is this username free?" answers whether an account exists, so keep it slow for
+		# anyone checking names in bulk (signing up uses a handful).
+		zone username_check {
+			match {
+				path /_matrix/client/*/register/available
+			}
+			key {remote_host}
+			events 15
+			window 10m
+		}
 		# Password change and account deactivation both ask for the current password.
 		zone account {
 			match {
@@ -97,16 +140,6 @@
 			}
 			key {remote_host}
 			events 5
-			window 10m
-		}
-		# /test page: checks the shared invite code.
-		zone invite_token {
-			match {
-				method POST
-				path /api/token
-			}
-			key {remote_host}
-			events 10
 			window 10m
 		}
 		# GIF search spends the KLIPY key's hourly quota; keep one person from using it all.
@@ -172,6 +205,17 @@
 		respond `{"public_key":"{$SPEAR_VAPID_PUBLIC}","app_id":"io.spear.web","gateway":"https://{$SPEAR_HOST}/_matrix/push/v1/notify"}`
 	}
 
+	# Password logins go through spear-api's login guard (api/src/login.rs): one answer for
+	# unknown usernames and wrong passwords (no account listing), and a per-account slowdown
+	# after repeated wrong passwords, on top of the per-IP login zone above.
+	@login_post {
+		method POST
+		path /_matrix/client/*/login
+	}
+	handle @login_post {
+		reverse_proxy 127.0.0.1:8080
+	}
+
 	# continuwuity: chat, accounts, E2EE key exchange
 	handle /_matrix/* {
 		reverse_proxy 127.0.0.1:8008
@@ -191,20 +235,9 @@
 		reverse_proxy 127.0.0.1:7880
 	}
 
-	# spear-api: invite-code tokens for the stream test page
+	# spear-api: games, soundboard, GIFs, link checks, bots
 	handle /api/* {
 		reverse_proxy 127.0.0.1:8080
-	}
-
-	# Milestone 1 stream test page, now at /test
-	handle /vendor/* {
-		root * /srv/web
-		file_server
-	}
-	handle /test {
-		root * /srv/web
-		rewrite * /index.html
-		file_server
 	}
 
 	# Cinny config: only our homeserver, no public community suggestions.

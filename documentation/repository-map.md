@@ -11,7 +11,6 @@
 | [`client/`](../client/) | Our fork of Cinny v4.12.8: the Spear web app |
 | [`element-call/`](../element-call/) | Our fork of Element Call v0.20.1: the call UI embedded in the web app |
 | [`relay/`](../relay/) | Script that turns a small cloud VM into the internet entrance |
-| [`web/`](../web/) | The `/test` stream test page and its vendored LiveKit client |
 
 ## `server/`
 
@@ -33,7 +32,10 @@
 
 | File | Purpose |
 |---|---|
-| [`main.rs`](../api/src/main.rs) | Startup, configuration, routes, `/api/token` for the test page |
+| [`main.rs`](../api/src/main.rs) | Startup, configuration, routes |
+| [`relay.rs`](../api/src/relay.rs) | Receives the relay's SSH and WireGuard report for the Security page |
+| [`security.rs`](../api/src/security.rs) | Security page report: reads Caddy's access log, sorts out failed logins and scans |
+| [`login.rs`](../api/src/login.rs) | Login guard: one answer for unknown users and wrong passwords, per-account lockout |
 | [`auth.rs`](../api/src/auth.rs) | Checks Matrix access tokens (with a short cache); admin list |
 | [`games.rs`](../api/src/games.rs) | Starts and stops game-server containers through the Docker socket |
 | [`sounds.rs`](../api/src/sounds.rs) | Soundboard storage; file types checked by content, not by name |

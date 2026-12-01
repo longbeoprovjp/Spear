@@ -105,6 +105,9 @@ export const initializeWidget = (
         ElementWidgetActions.DeviceMute,
         // Spear: soundboard clips sent by the host (see livekit/spearSoundboard.ts)
         "io.spear.play_sound",
+        "io.spear.stop_sounds",
+        // Spear: stream stats switch (see livekit/spearStreamStats.ts)
+        "io.spear.stream_stats",
       ].forEach((action) => {
         api.on(`action:${action}`, (ev: CustomEvent<IWidgetApiRequest>) => {
           ev.preventDefault();

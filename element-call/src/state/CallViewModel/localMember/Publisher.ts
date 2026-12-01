@@ -37,6 +37,10 @@ import {
   attachSoundboardRoom,
   detachSoundboardRoom,
 } from "../../../livekit/spearSoundboard";
+import {
+  attachStreamWatcher,
+  detachStreamWatcher,
+} from "../../../livekit/spearStreamStats";
 
 /**
  * A wrapper for a Connection object.
@@ -88,10 +92,13 @@ export class Publisher {
     );
     // Spear: let the soundboard publish clips into this call.
     attachSoundboardRoom(room);
+    // Spear: tell the host when a screen share is showing (stream stats switch).
+    attachStreamWatcher(room);
   }
 
   public async destroy(): Promise<void> {
     detachSoundboardRoom(this.connection.livekitRoom);
+    detachStreamWatcher(this.connection.livekitRoom);
     this.scope.end();
     this.logger.info("Scope ended -> unset handler");
     this.muteStates.audio.unsetHandler();

@@ -1,4 +1,4 @@
-// Spear: Soundboard page. Anyone on the server can upload short clips (10 s, 1 MB max) that
+// Spear: Soundboard page. Anyone on the server can upload clips (2 min, 5 MB max) that
 // everyone can play into voice calls from the call bar. Uploaders can delete their own;
 // admins (SPEAR_ADMINS) can delete any.
 import React, { ChangeEventHandler, useCallback, useEffect, useRef, useState } from 'react';
@@ -41,7 +41,7 @@ function UploadCard({ maxBytes, onUploaded }: { maxBytes: number; onUploaded: ()
     setFile(undefined);
     if (!f) return;
     if (f.size > maxBytes) {
-      setError(`That file is ${(f.size / 1024 / 1024).toFixed(1)} MB; the limit is 1 MB.`);
+      setError(`That file is ${(f.size / 1024 / 1024).toFixed(1)} MB; the limit is ${Math.round(maxBytes / 1024 / 1024)} MB.`);
       return;
     }
     try {
@@ -118,7 +118,8 @@ function UploadCard({ maxBytes, onUploaded }: { maxBytes: number; onUploaded: ()
         </Text>
       )}
       <Text size="T200" priority="300">
-        Up to {MAX_SOUND_SECONDS} seconds and 1 MB. Everyone on the server can play it in calls.
+        Up to 2 minutes and {Math.round(maxBytes / 1024 / 1024)} MB (MP3, OGG or M4A; WAV files are too big for
+        long clips). Everyone on the server can play it in calls.
       </Text>
     </SequenceCard>
   );

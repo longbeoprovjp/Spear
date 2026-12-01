@@ -29,6 +29,11 @@ export default defineConfig((env) =>
                 wait_for_key_rotation_ms: 5000,
                 delayed_leave_event_restart_ms: 4000,
                 delayed_leave_event_delay_ms: 18000,
+                // Spear: continuwuity doesn't support delayed events (MSC4140), so a call
+                // membership is only removed by a clean hang-up. Without this, a crashed or
+                // closed tab left the person showing as "Live" for the default 4 hours. The
+                // membership is renewed shortly before it expires while really in the call.
+                membership_event_expiry_ms: 3 * 60 * 1000,
               },
             },
           },

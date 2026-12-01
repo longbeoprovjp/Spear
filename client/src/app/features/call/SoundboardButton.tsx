@@ -21,7 +21,7 @@ import FocusTrap from 'focus-trap-react';
 import { stopPropagation } from '../../utils/keyboard';
 import { useMatrixClient } from '../../hooks/useMatrixClient';
 import { CallEmbed } from '../../plugins/call';
-import { listSounds, playSoundInCall, Sound } from '../../plugins/spear/api';
+import { listSounds, playSoundInCall, Sound, stopSoundsInCall } from '../../plugins/spear/api';
 import { getSoundboardPath } from '../../pages/pathUtils';
 
 type SoundboardButtonProps = {
@@ -113,6 +113,23 @@ export function SoundboardButton({ callEmbed }: SoundboardButtonProps) {
                     ))}
                   </Box>
                 </Scroll>
+              )}
+              {sounds && sounds.length > 0 && (
+                <Button
+                  size="300"
+                  radii="300"
+                  variant="Critical"
+                  fill="Soft"
+                  onClick={() => {
+                    setPlaying(undefined);
+                    stopSoundsInCall(callEmbed).catch((e) =>
+                      setError(e instanceof Error ? e.message : String(e))
+                    );
+                  }}
+                  title="Stops the sounds you started, for everyone in the call"
+                >
+                  <Text size="B300">Stop my sounds</Text>
+                </Button>
               )}
               <Button
                 size="300"

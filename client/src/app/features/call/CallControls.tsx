@@ -30,6 +30,7 @@ import { useResizeObserver } from '../../hooks/useResizeObserver';
 import { stopPropagation } from '../../utils/keyboard';
 import { AsyncStatus, useAsyncCallback } from '../../hooks/useAsyncCallback';
 import { SoundboardButton } from './SoundboardButton';
+import { StreamStatsSwitch } from './StreamStatsSwitch';
 
 type CallControlsProps = {
   callEmbed: CallEmbed;
@@ -111,6 +112,8 @@ export function CallControls({ callEmbed }: CallControlsProps) {
               enabled={screenshare}
               onToggle={() => callEmbed.control.toggleScreenshare()}
             />
+            {/* Spear: stream stats on/off */}
+            <StreamStatsSwitch callEmbed={callEmbed} />
           </Box>
         </Box>
         {!compact && <ControlDivider />}

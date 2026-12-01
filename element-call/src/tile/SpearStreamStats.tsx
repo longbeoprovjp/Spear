@@ -1,14 +1,15 @@
 /*
 Spear: live stats overlay for screen-share tiles, ported from the Milestone 1 test page
 (web/index.html). Viewers see what they receive (resolution, fps, codec, bitrate, decoder);
-the sharer sees each simulcast layer they send and what limits the encoder. Click to collapse.
+the sharer sees each simulcast layer they send and what limits the encoder. Shown while the
+"Stats" switch next to the screen-share button is on (see livekit/spearStreamStats.ts).
 */
 
 import { type FC, useEffect, useRef, useState } from "react";
 import { type TrackReferenceOrPlaceholder } from "@livekit/components-core";
 import { LocalTrack, RemoteTrack, Track } from "livekit-client";
 
-const PREF_KEY = "spear.streamStats.expanded";
+import { useShowStreamStats } from "../livekit/spearStreamStats";
 
 type Prev = Map<string, { bytes: number; ts: number }>;
 
@@ -29,7 +30,7 @@ interface Line {
 
 async function readStats(
   track: LocalTrack | RemoteTrack,
-  prev: Prev,
+  prev: Prev
 ): Promise<{ summary: Line; details: Line[] } | undefined> {
   const report = await track.getRTCStatsReport();
   if (!report) return undefined;
@@ -50,19 +51,29 @@ async function readStats(
     const fps = Math.round(s.framesPerSecond ?? 0);
     const rate = mbps(prev, "in", s.bytesReceived ?? 0, s.timestamp);
     const jitterMs = s.jitterBufferEmittedCount
-      ? Math.round(((s.jitterBufferDelay ?? 0) / s.jitterBufferEmittedCount) * 1000)
+      ? Math.round(
+          ((s.jitterBufferDelay ?? 0) / s.jitterBufferEmittedCount) * 1000
+        )
       : 0;
     return {
       summary: {
-        text: `${s.frameWidth ?? 0}×${s.frameHeight ?? 0} · ${fps} fps · ${rate} Mbps`,
+        text: `${s.frameWidth ?? 0}×${
+          s.frameHeight ?? 0
+        } · ${fps} fps · ${rate} Mbps`,
         color: fpsColor(fps, 55),
       },
       details: [
         { text: `codec ${codecOf(s.codecId)}` },
         {
-          text: `decoder ${s.decoderImplementation ?? "?"} (${s.powerEfficientDecoder ? "HW" : "SW"})`,
+          text: `decoder ${s.decoderImplementation ?? "?"} (${
+            s.powerEfficientDecoder ? "HW" : "SW"
+          })`,
         },
-        { text: `dropped ${s.framesDropped ?? 0} · lost ${s.packetsLost ?? 0} pkts` },
+        {
+          text: `dropped ${s.framesDropped ?? 0} · lost ${
+            s.packetsLost ?? 0
+          } pkts`,
+        },
         { text: `jitter buffer ${jitterMs} ms` },
       ],
     };
@@ -82,21 +93,30 @@ async function readStats(
   const details: Line[] = layers.map((l) => {
     const key = l.rid ?? String(l.ssrc);
     const rate = mbps(prev, key, l.bytesSent ?? 0, l.timestamp);
-    if (!l.frameWidth) return { text: `[${l.rid ?? "main"}] paused (nobody watching)` };
+    if (!l.frameWidth)
+      return { text: `[${l.rid ?? "main"}] paused (nobody watching)` };
     const fps = Math.round(l.framesPerSecond ?? 0);
     return {
-      text: `[${l.rid ?? "main"}] ${l.frameWidth}×${l.frameHeight} @ ${fps} fps · ${rate} Mbps`,
+      text: `[${l.rid ?? "main"}] ${l.frameWidth}×${
+        l.frameHeight
+      } @ ${fps} fps · ${rate} Mbps`,
     };
   });
   const top = layers[0];
   const topFps = Math.round(top.framesPerSecond ?? 0);
   details.push({
-    text: `encoder ${top.encoderImplementation ?? "?"} (${top.powerEfficientEncoder ? "HW" : "SW"}) · ${codecOf(top.codecId)}`,
+    text: `encoder ${top.encoderImplementation ?? "?"} (${
+      top.powerEfficientEncoder ? "HW" : "SW"
+    }) · ${codecOf(top.codecId)}`,
   });
-  details.push({ text: `limited by: ${top.qualityLimitationReason ?? "none"}` });
+  details.push({
+    text: `limited by: ${top.qualityLimitationReason ?? "none"}`,
+  });
   return {
     summary: {
-      text: `sending ${top.frameWidth ?? 0}×${top.frameHeight ?? 0} · ${topFps} fps`,
+      text: `sending ${top.frameWidth ?? 0}×${
+        top.frameHeight ?? 0
+      } · ${topFps} fps`,
       color: fpsColor(topFps, 55),
     },
     details,
@@ -106,20 +126,15 @@ async function readStats(
 export const SpearStreamStats: FC<{
   video: TrackReferenceOrPlaceholder | undefined;
 }> = ({ video }) => {
+  const show = useShowStreamStats();
   const [stats, setStats] = useState<{ summary: Line; details: Line[] }>();
-  const [expanded, setExpanded] = useState(() => {
-    try {
-      return localStorage.getItem(PREF_KEY) !== "false";
-    } catch {
-      return true;
-    }
-  });
   const prev = useRef<Prev>(new Map());
   const track = video?.publication?.track;
   const isScreenShare = video?.source === Track.Source.ScreenShare;
 
   useEffect(() => {
     if (
+      !show ||
       !isScreenShare ||
       !(track instanceof LocalTrack || track instanceof RemoteTrack)
     ) {
@@ -129,7 +144,9 @@ export const SpearStreamStats: FC<{
     let cancelled = false;
     const tick = (): void => {
       readStats(track, prev.current)
-        .then((s) => !cancelled && setStats(s))
+        // Keep the last numbers if one reading comes back empty (e.g. while the receiver
+        // switches quality layers), so the overlay doesn't blink out.
+        .then((s) => !cancelled && s && setStats(s))
         .catch(() => undefined);
     };
     tick();
@@ -139,26 +156,13 @@ export const SpearStreamStats: FC<{
       window.clearInterval(timer);
       prev.current = new Map();
     };
-  }, [track, isScreenShare]);
+  }, [track, isScreenShare, show]);
 
-  if (!isScreenShare || !stats) return null;
-
-  const toggle = (): void => {
-    setExpanded((e) => {
-      try {
-        localStorage.setItem(PREF_KEY, String(!e));
-      } catch {
-        // per-viewer preference only
-      }
-      return !e;
-    });
-  };
+  if (!show || !isScreenShare || !stats) return null;
 
   return (
-    <button
-      type="button"
-      onClick={toggle}
-      title="Stream stats (click to collapse)"
+    <div
+      aria-label="Stream stats"
       style={{
         gridArea: "content",
         // Top-left: the floating participant tile defaults to top-right in landscape.
@@ -166,24 +170,21 @@ export const SpearStreamStats: FC<{
         zIndex: 2,
         margin: 8,
         padding: "4px 8px",
-        border: "none",
         borderRadius: 6,
         background: "rgba(0, 0, 0, 0.65)",
         color: "#e6edf3",
         font: "11px/1.45 ui-monospace, Consolas, monospace",
-        textAlign: "left",
         whiteSpace: "pre",
-        cursor: "pointer",
-        pointerEvents: "auto",
+        // Clicks go through to the video (e.g. the full-screen button stays usable).
+        pointerEvents: "none",
       }}
     >
       <span style={{ color: stats.summary.color }}>{stats.summary.text}</span>
-      {expanded &&
-        stats.details.map((l, i) => (
-          <span key={i} style={{ display: "block", color: l.color }}>
-            {l.text}
-          </span>
-        ))}
-    </button>
+      {stats.details.map((l, i) => (
+        <span key={i} style={{ display: "block", color: l.color }}>
+          {l.text}
+        </span>
+      ))}
+    </div>
   );
 };

@@ -214,18 +214,20 @@ export function WatchPanel({ room }: { room: Room }) {
 
   const shownTime = scrub ?? now.time;
 
+  // Spear: the player takes whatever height is left and shrinks first, so the controls and the
+  // link box below it always stay on screen (a fixed 16:9 player pushed them out of view on
+  // shorter windows). The players letterbox their content inside it.
   return (
-    <Box direction="Column" gap="300" style={{ padding: config.space.S300, minHeight: 0, overflowY: 'auto' }}>
+    <Box direction="Column" gap="300" grow="Yes" style={{ padding: config.space.S300, minHeight: 0, overflowY: 'auto' }}>
       <div
         style={{
           position: 'relative',
           width: '100%',
-          aspectRatio: '16 / 9',
-          maxHeight: '58vh',
+          flex: '1 1 0',
+          minHeight: '10rem',
           background: '#000',
           borderRadius: config.radii.R400,
           overflow: 'hidden',
-          flexShrink: 0,
         }}
       >
         {item ? (
@@ -254,7 +256,7 @@ export function WatchPanel({ room }: { room: Room }) {
       </div>
 
       {item && (
-        <Box direction="Column" gap="100">
+        <Box direction="Column" gap="100" shrink="No">
           <Box alignItems="Center" gap="200">
             <IconButton
               size="300"
@@ -303,14 +305,15 @@ export function WatchPanel({ room }: { room: Room }) {
       )}
 
       {error && (
-        <Text size="T200" style={{ color: color.Critical.Main }}>
+        <Text size="T200" style={{ color: color.Critical.Main, flexShrink: 0 }}>
           {error}
         </Text>
       )}
 
-      <Box as="form" onSubmit={submitLink} gap="200" alignItems="Center" wrap="Wrap">
-        <Box grow="Yes" style={{ minWidth: '14rem' }}>
-          <Input name="watchUrl" size="400" radii="300" variant="Background" placeholder="Paste a YouTube, SoundCloud or video link" autoComplete="off" required />
+      <Box as="form" onSubmit={submitLink} gap="200" alignItems="Center" wrap="Wrap" shrink="No">
+        {/* Column, so the input stretches across the whole box instead of its natural width. */}
+        <Box grow="Yes" direction="Column" style={{ minWidth: '14rem' }}>
+          <Input name="watchUrl" size="400" radii="300" variant="Background" outlined placeholder="Paste a YouTube, SoundCloud or video link" autoComplete="off" required />
         </Box>
         <Button type="submit" size="400" radii="300" variant="Primary" data-now="1">
           <Text size="B400">Play now</Text>
@@ -325,14 +328,14 @@ export function WatchPanel({ room }: { room: Room }) {
       </Box>
 
       {state && state.queue.length > 0 && (
-        <Box direction="Column" gap="100">
+        <Box direction="Column" gap="100" shrink="No">
           <Text size="L400">Up next</Text>
           {state.queue.map((q, i) => (
             <Box
               key={q.id}
               alignItems="Center"
               gap="200"
-              style={{ padding: `${config.space.S100} ${config.space.S200}`, borderRadius: config.radii.R300, background: 'var(--bg-surface-variant, #8881)' }}
+              style={{ padding: `${config.space.S100} ${config.space.S200}`, borderRadius: config.radii.R300, background: color.SurfaceVariant.Container }}
             >
               <Text size="T200" style={{ width: '1.5rem', flexShrink: 0 }} priority="300">
                 {i + 1}

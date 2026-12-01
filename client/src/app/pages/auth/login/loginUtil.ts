@@ -92,7 +92,9 @@ export const login = async (
       });
     }
 
-    if (err.httpStatus === 403) {
+    // Spear: continuwuity answers an unknown username with 404 M_NOT_FOUND, which showed as
+    // "Unknown reason". Same message as a wrong password, so it doesn't reveal who has an account.
+    if (err.httpStatus === 403 || err.httpStatus === 404) {
       throw new MatrixError({
         errcode: LoginError.Forbidden,
       });

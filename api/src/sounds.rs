@@ -1,7 +1,7 @@
 //! Soundboard: short clips anyone on the server can upload and play into voice calls.
 //!
 //! Files live in SPEAR_SOUNDS_DIR (a Docker volume) next to an index.json. The client checks
-//! length (10 s max) when uploading; here we cap size, count and file type. Uploaders can
+//! length (2 min max) when uploading; here we cap size, count and file type. Uploaders can
 //! delete their own sounds; admins (SPEAR_ADMINS) can delete any.
 
 use std::{
@@ -24,7 +24,8 @@ use tokio::sync::Mutex;
 
 use crate::{err, ApiError, AppState};
 
-pub const MAX_BYTES: usize = 1024 * 1024;
+/// 5 MB: room for a 2-minute clip as MP3/OGG/M4A (2 min at 320 kbps is about 4.7 MB).
+pub const MAX_BYTES: usize = 5 * 1024 * 1024;
 const MAX_SOUNDS: usize = 200;
 const MAX_NAME_CHARS: usize = 32;
 
@@ -159,7 +160,7 @@ pub async fn get(State(app): State<Arc<AppState>>, Path(id): Path<String>, heade
 pub async fn upload(State(app): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Result<Json<Value>, ApiError> {
     let user = app.auth.authorize(&headers).await?;
     if body.is_empty() || body.len() > MAX_BYTES {
-        return Err(err(StatusCode::PAYLOAD_TOO_LARGE, "sounds must be under 1 MB"));
+        return Err(err(StatusCode::PAYLOAD_TOO_LARGE, "sounds must be under 5 MB"));
     }
     let mime = sniff(&body).ok_or_else(|| err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "use an mp3, ogg, wav, webm, m4a or flac file"))?;
     let name: String = header_text(&headers, "x-sound-name").chars().filter(|c| !c.is_control()).take(MAX_NAME_CHARS).collect();

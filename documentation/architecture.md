@@ -11,8 +11,7 @@ Friends' browsers
 │ (optional)   │  passes traffic through │ (TLS)  ├─ /_matrix/*        continuwuity   accounts, rooms, encrypted messages│
 │ HAProxy +    │  without decrypting it  │        ├─ /sfu/get …        lk-jwt-service call tokens for Matrix users     │
 │ nftables     │                         │        ├─ /rtc, /twirp      LiveKit        forwards encrypted call media    │
-└──────────────┘                         │        ├─ /api/*            spear-api      games, soundboard, GIFs, links, bots│
-                                         │        └─ /test             stream test page                                │
+└──────────────┘                         │        └─ /api/*, logins    spear-api      games, soundboard, GIFs, links, bots│
                                          │ LiveKit also listens on 7881/tcp + 7882/udp for media                       │
                                          └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -31,5 +30,6 @@ Friends' browsers
 | 443, 80 | TCP | Web app, Matrix API, call signaling, spear-api (80 only redirects to HTTPS) |
 | 7881 | TCP | Call media fallback over TCP |
 | 7882 | UDP | Call media |
-| 30000 | UDP | Luanti game server (when running) |
 | 25565 | TCP | Minecraft game server (when running) |
+| 2456-2457 | UDP | Valheim game server (when running) |
+| 7777 | TCP | Terraria game server (when running) |

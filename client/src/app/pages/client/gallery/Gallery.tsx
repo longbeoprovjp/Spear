@@ -6,6 +6,7 @@ import {
   Box,
   Button,
   Chip,
+  color,
   config,
   Header,
   Icon,
@@ -18,10 +19,12 @@ import {
   Scroll,
   Spinner,
   Text,
+  toRem,
 } from 'folds';
 import FocusTrap from 'focus-trap-react';
 import { useAtomValue } from 'jotai';
-import { Page, PageContent, PageContentCenter, PageHero, PageHeroSection } from '../../../components/page';
+import { Page } from '../../../components/page';
+import { ScreenSize, useScreenSizeContext } from '../../../hooks/useScreenSize';
 import { useMatrixClient } from '../../../hooks/useMatrixClient';
 import { useMediaAuthentication } from '../../../hooks/useMediaAuthentication';
 import { useRoomNavigate } from '../../../hooks/useRoomNavigate';
@@ -40,6 +43,7 @@ import {
   loadMediaUrl,
   MediaKind,
 } from '../../../plugins/spear/gallery';
+import { adminAlias, findAdminRoom, serverBot } from '../../../plugins/spear/invites';
 
 type KindFilter = 'all' | MediaKind;
 const KIND_LABELS: Record<KindFilter, string> = {
@@ -56,11 +60,18 @@ const MAX_INITIAL_ROUNDS = 4;
 const selectStyle: React.CSSProperties = {
   padding: `${config.space.S100} ${config.space.S200}`,
   borderRadius: config.radii.R300,
-  background: 'var(--bg-surface-variant, transparent)',
-  color: 'inherit',
-  border: `${config.borderWidth.B300} solid var(--bg-surface-border, #8884)`,
+  background: color.SurfaceVariant.Container,
+  color: color.SurfaceVariant.OnContainer,
+  border: `${config.borderWidth.B300} solid ${color.SurfaceVariant.ContainerLine}`,
   font: 'inherit',
-  maxWidth: '14rem',
+  width: '100%',
+};
+
+// Spear: the open dropdown list is drawn by the browser; give its rows the theme colours too, or the
+// names come out light-on-light (only the selected one showing).
+const optionStyle: React.CSSProperties = {
+  background: color.SurfaceVariant.Container,
+  color: color.SurfaceVariant.OnContainer,
 };
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -131,7 +142,7 @@ function Tile({ item, onOpen }: { item: GalleryItem; onOpen: () => void }) {
         borderRadius: config.radii.R300,
         overflow: 'hidden',
         cursor: 'pointer',
-        background: 'var(--bg-surface-variant, #8882)',
+        background: color.SurfaceVariant.Container,
       }}
     >
       {url && (
@@ -192,13 +203,18 @@ function LinkRow({
       style={{
         padding: `${config.space.S200} ${config.space.S300}`,
         borderRadius: config.radii.R300,
-        background: 'var(--bg-surface-variant, #8881)',
+        background: color.SurfaceVariant.Container,
       }}
     >
       <Icon size="200" src={Icons.Link} />
       <Box grow="Yes" direction="Column" style={{ minWidth: 0 }}>
         {/* Opens through the link-safety check (SpearLinkGuard) like every external link. */}
-        <a href={url} target="_blank" rel="noreferrer noopener" style={{ color: 'inherit', minWidth: 0 }}>
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer noopener"
+          style={{ color: 'inherit', minWidth: 0 }}
+        >
           <Text size="T300" truncate>
             <b>{host}</b>
           </Text>
@@ -210,7 +226,13 @@ function LinkRow({
           {senderName} in {roomName} · {when}
         </Text>
       </Box>
-      <IconButton size="300" radii="300" variant="SurfaceVariant" onClick={onJump} title="Jump to message">
+      <IconButton
+        size="300"
+        radii="300"
+        variant="SurfaceVariant"
+        onClick={onJump}
+        title="Jump to message"
+      >
         <Icon size="100" src={Icons.ArrowRight} />
       </IconButton>
     </Box>
@@ -281,11 +303,18 @@ function Viewer({
           </Box>
         </Header>
         {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-        <video src={url} controls autoPlay style={{ width: '100%', maxHeight: '75vh', background: '#000' }} />
+        <video
+          src={url}
+          controls
+          autoPlay
+          style={{ width: '100%', maxHeight: '75vh', background: '#000' }}
+        />
       </>
     );
   } else {
-    body = <ImageViewer src={url} alt={item.name} requestClose={onClose} style={{ height: '75vh' }} />;
+    body = (
+      <ImageViewer src={url} alt={item.name} requestClose={onClose} style={{ height: '75vh' }} />
+    );
   }
 
   return (
@@ -299,7 +328,11 @@ function Viewer({
             escapeDeactivates: stopPropagation,
           }}
         >
-          <Modal className={ModalWide} size="500" style={{ display: 'flex', flexDirection: 'column' }}>
+          <Modal
+            className={ModalWide}
+            size="500"
+            style={{ display: 'flex', flexDirection: 'column' }}
+          >
             {body}
             {footer}
           </Modal>
@@ -312,8 +345,23 @@ function Viewer({
 export function Gallery() {
   const mx = useMatrixClient();
   const mDirects = useAtomValue(mDirectAtom);
-  const roomIds = useRooms(mx, allRoomsAtom, mDirects);
+  const allRoomIds = useRooms(mx, allRoomsAtom, mDirects);
+  // The server's admin room (server bot output, invite codes) and the server bot's own posts
+  // aren't anyone's pictures: leave them out.
+  const [adminRoomId, setAdminRoomId] = useState<string>();
+  useEffect(() => {
+    findAdminRoom(mx).then((r) => setAdminRoomId(r?.roomId));
+  }, [mx]);
+  const roomIds = useMemo(
+    () =>
+      allRoomIds.filter(
+        (id) => id !== adminRoomId && mx.getRoom(id)?.getCanonicalAlias() !== adminAlias(mx)
+      ),
+    [allRoomIds, adminRoomId, mx]
+  );
+  const bot = serverBot(mx);
   const { navigateRoom } = useRoomNavigate();
+  const mobile = useScreenSizeContext() === ScreenSize.Mobile;
 
   const [items, setItems] = useState<GalleryItem[]>([]);
   // Per channel: the token for its next older page, or null once its start is reached.
@@ -398,18 +446,28 @@ export function Gallery() {
   const senders = useMemo(() => {
     const names = new Map<string, string>();
     items.forEach((i) => {
-      if (!names.has(i.sender)) names.set(i.sender, senderName(i.roomId, i.sender));
+      if (i.sender !== bot && !names.has(i.sender))
+        names.set(i.sender, senderName(i.roomId, i.sender));
     });
     return [...names.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [items, senderName]);
+  }, [items, senderName, bot]);
 
   const channels = useMemo(
     () => roomIds.map((id) => [id, roomName(id)] as const).sort((a, b) => a[1].localeCompare(b[1])),
     [roomIds, roomName]
   );
 
+  // Only channels you're in right now: if you leave a private channel while the Gallery is open,
+  // its files disappear here too. (The server never sends history from channels you're not in.)
+  const joined = useMemo(() => new Set(roomIds), [roomIds]);
+  useEffect(() => {
+    if (roomFilter && !joined.has(roomFilter)) setRoomFilter('');
+  }, [joined, roomFilter]);
+
   const filtered = items.filter(
     (i) =>
+      joined.has(i.roomId) &&
+      i.sender !== bot &&
       (kind === 'all' || i.kind === kind) &&
       (!sender || i.sender === sender) &&
       (!roomFilter || i.roomId === roomFilter)
@@ -419,115 +477,173 @@ export function Gallery() {
   const shown = filtered;
   const moreAvailable = roomFilter ? tokens.current.get(roomFilter) !== null : !exhausted;
 
+  const filters = (
+    <Box direction="Column" gap="400">
+      <Box direction="Column" gap="200">
+        <Box alignItems="Center" gap="200">
+          <Icon size="400" src={Icons.Photo} />
+          <Text as="h1" size="H3">
+            Gallery
+          </Text>
+        </Box>
+        <Text size="T300" priority="300">
+          Pictures, GIFs, videos and links from the channels you&apos;re in. Direct messages
+          aren&apos;t included.
+        </Text>
+      </Box>
+      <Box direction="Column" gap="100" role="group" aria-label="Show">
+        {(Object.keys(KIND_LABELS) as KindFilter[]).map((k) => (
+          <Button
+            key={k}
+            size="400"
+            radii="300"
+            variant={kind === k ? 'Primary' : 'Secondary'}
+            fill={kind === k ? 'Solid' : 'None'}
+            aria-pressed={kind === k}
+            onClick={() => setKind(k)}
+            style={{ justifyContent: 'flex-start' }}
+          >
+            <Text size="B400">{KIND_LABELS[k]}</Text>
+          </Button>
+        ))}
+      </Box>
+      <Box direction="Column" gap="100">
+        <Text as="label" htmlFor="gallery-sender" size="L400">
+          Sent by
+        </Text>
+        <select
+          id="gallery-sender"
+          value={sender}
+          onChange={(e) => setSender(e.currentTarget.value)}
+          style={selectStyle}
+        >
+          <option style={optionStyle} value="">
+            Everyone
+          </option>
+          {senders.map(([id, name]) => (
+            <option style={optionStyle} key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </Box>
+      <Box direction="Column" gap="100">
+        <Text as="label" htmlFor="gallery-channel" size="L400">
+          Channel
+        </Text>
+        <select
+          id="gallery-channel"
+          value={roomFilter}
+          onChange={(e) => setRoomFilter(e.currentTarget.value)}
+          style={selectStyle}
+        >
+          <option style={optionStyle} value="">
+            All channels
+          </option>
+          {channels.map(([id, name]) => (
+            <option style={optionStyle} key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </Box>
+    </Box>
+  );
+
+  const content = (
+    <Box direction="Column" gap="500">
+      {error && (
+        <Text size="T300" style={{ color: color.Critical.Main }}>
+          Some history couldn&apos;t be loaded: {error}
+        </Text>
+      )}
+      {shownMedia.length > 0 && (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
+            gap: config.space.S200,
+          }}
+        >
+          {shownMedia.map((item) => (
+            <Tile key={item.key} item={item} onOpen={() => setOpen(item)} />
+          ))}
+        </div>
+      )}
+      {shownLinks.length > 0 && (
+        <Box direction="Column" gap="200">
+          {kind === 'all' && <Text size="L400">Links</Text>}
+          {shownLinks.map((item) => (
+            <LinkRow
+              key={item.key}
+              item={item}
+              senderName={senderName(item.roomId, item.sender)}
+              roomName={roomName(item.roomId)}
+              onJump={() => navigateRoom(item.roomId, item.eventId)}
+            />
+          ))}
+        </Box>
+      )}
+      {!loading && shown.length === 0 && (
+        <Text size="T300" priority="300">
+          {items.length === 0 ? 'Nothing found yet.' : 'Nothing matches these filters yet.'}
+          {moreAvailable && ' Older messages may have some: try Load older.'}
+        </Text>
+      )}
+      <Box justifyContent="Center">
+        {loading && <Spinner size="400" />}
+        {!loading && moreAvailable && (
+          <Button size="400" radii="300" variant="Secondary" onClick={loadOlder}>
+            <Text size="B400">Load older</Text>
+          </Button>
+        )}
+        {!loading && !moreAvailable && items.length > 0 && (
+          <Text size="T200" priority="300">
+            That&apos;s everything.
+          </Text>
+        )}
+      </Box>
+    </Box>
+  );
+
+  const pad = config.space.S400;
   return (
     <Page>
-      <Box grow="Yes">
-        <Scroll hideTrack visibility="Hover">
-          <PageContent>
-            <PageContentCenter>
-              <PageHeroSection>
-                <Box direction="Column" gap="500">
-                  <PageHero
-                    icon={<Icon size="600" src={Icons.Photo} />}
-                    title="Gallery"
-                    subTitle="Pictures, GIFs, videos and links from the channels you're in. Direct messages aren't included."
-                  />
-                  <Box gap="200" wrap="Wrap" alignItems="Center">
-                    {(Object.keys(KIND_LABELS) as KindFilter[]).map((k) => (
-                      <Chip
-                        key={k}
-                        radii="Pill"
-                        variant={kind === k ? 'Primary' : 'SurfaceVariant'}
-                        aria-pressed={kind === k}
-                        onClick={() => setKind(k)}
-                      >
-                        <Text size="T200">{KIND_LABELS[k]}</Text>
-                      </Chip>
-                    ))}
-                    <select
-                      aria-label="Sent by"
-                      value={sender}
-                      onChange={(e) => setSender(e.currentTarget.value)}
-                      style={selectStyle}
-                    >
-                      <option value="">Everyone</option>
-                      {senders.map(([id, name]) => (
-                        <option key={id} value={id}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="Channel"
-                      value={roomFilter}
-                      onChange={(e) => setRoomFilter(e.currentTarget.value)}
-                      style={selectStyle}
-                    >
-                      <option value="">All channels</option>
-                      {channels.map(([id, name]) => (
-                        <option key={id} value={id}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </Box>
-                  {error && (
-                    <Text size="T300" style={{ color: 'var(--tc-critical-normal, #c33)' }}>
-                      Some history couldn&apos;t be loaded: {error}
-                    </Text>
-                  )}
-                  {shownMedia.length > 0 && (
-                    <div
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
-                        gap: config.space.S200,
-                      }}
-                    >
-                      {shownMedia.map((item) => (
-                        <Tile key={item.key} item={item} onOpen={() => setOpen(item)} />
-                      ))}
-                    </div>
-                  )}
-                  {shownLinks.length > 0 && (
-                    <Box direction="Column" gap="200">
-                      {kind === 'all' && <Text size="L400">Links</Text>}
-                      {shownLinks.map((item) => (
-                        <LinkRow
-                          key={item.key}
-                          item={item}
-                          senderName={senderName(item.roomId, item.sender)}
-                          roomName={roomName(item.roomId)}
-                          onJump={() => navigateRoom(item.roomId, item.eventId)}
-                        />
-                      ))}
-                    </Box>
-                  )}
-                  {!loading && shown.length === 0 && (
-                    <Text size="T300" priority="300">
-                      {items.length === 0 ? 'Nothing found yet.' : 'Nothing matches these filters yet.'}
-                      {moreAvailable && ' Older messages may have some: try Load older.'}
-                    </Text>
-                  )}
-                  <Box justifyContent="Center">
-                    {loading && <Spinner size="400" />}
-                    {!loading && moreAvailable && (
-                      <Button size="400" radii="300" variant="Secondary" onClick={loadOlder}>
-                        <Text size="B400">Load older</Text>
-                      </Button>
-                    )}
-                    {!loading && !moreAvailable && items.length > 0 && (
-                      <Text size="T200" priority="300">
-                        That&apos;s everything.
-                      </Text>
-                    )}
-                  </Box>
-                </Box>
-              </PageHeroSection>
-            </PageContentCenter>
-          </PageContent>
-        </Scroll>
-      </Box>
+      {/* Filters in a column on the left, the media filling the rest of the width; both scroll
+          up and down. On phones the filters sit above the media instead. */}
+      {mobile ? (
+        <Box grow="Yes">
+          <Scroll hideTrack visibility="Hover">
+            <Box direction="Column" gap="500" style={{ padding: pad, paddingBottom: toRem(100) }}>
+              {filters}
+              {content}
+            </Box>
+          </Scroll>
+        </Box>
+      ) : (
+        <Box grow="Yes" style={{ minHeight: 0 }}>
+          <Box
+            shrink="No"
+            style={{
+              width: toRem(240),
+              borderRight: `${config.borderWidth.B300} solid ${color.Background.ContainerLine}`,
+            }}
+          >
+            <Scroll hideTrack visibility="Hover">
+              <Box direction="Column" style={{ padding: pad }}>
+                {filters}
+              </Box>
+            </Scroll>
+          </Box>
+          <Box grow="Yes" style={{ minWidth: 0 }}>
+            <Scroll hideTrack visibility="Hover">
+              <Box direction="Column" style={{ padding: pad, paddingBottom: toRem(100) }}>
+                {content}
+              </Box>
+            </Scroll>
+          </Box>
+        </Box>
+      )}
       {open && (
         <Viewer
           item={open}
