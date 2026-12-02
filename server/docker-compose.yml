@@ -104,6 +104,9 @@ services:
       # (steamcommunity.com/dev/apikey). Either empty = that bot is off.
       SPEAR_STEAMBOT_TOKEN: ${SPEAR_STEAMBOT_TOKEN:-}
       SPEAR_STEAM_KEY: ${SPEAR_STEAM_KEY:-}
+      # Watch Together cleanup: token of a server-admin bot account that deletes watch rooms
+      # once everyone has left the call (api/src/watch.rs). Empty = rooms are kept.
+      SPEAR_WATCHBOT_TOKEN: ${SPEAR_WATCHBOT_TOKEN:-}
     # Docker access lets the API start/stop game servers. This is root-equivalent on the
     # host if the API were compromised, so the API only ever acts on the games listed in
     # games.json (admin-only file) and on containers named spear-game-<id>.

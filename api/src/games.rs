@@ -43,6 +43,15 @@ pub struct Game {
     pub requires: Option<Requirement>,
     #[serde(default)]
     pub join: String,
+    /// Values the Games page offers copy buttons for (address, password), filled like `join`.
+    #[serde(default)]
+    pub copy: Vec<CopyItem>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+pub struct CopyItem {
+    pub label: String,
+    pub value: String,
 }
 
 #[derive(Deserialize, Clone)]
@@ -90,6 +99,7 @@ pub struct GameStatus {
     /// stopped | installing | starting | running | stopping | needs_setup | error
     status: &'static str,
     join: String,
+    copy: Vec<CopyItem>,
     message: Option<String>,
 }
 
@@ -224,6 +234,11 @@ impl Games {
             description: game.description.clone(),
             status,
             join: fill_join(&game.join, &self.host),
+            copy: game
+                .copy
+                .iter()
+                .map(|c| CopyItem { label: c.label.clone(), value: fill_join(&c.value, &self.host) })
+                .collect(),
             message,
         }
     }

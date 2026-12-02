@@ -43,6 +43,7 @@
 | [`links.rs`](../api/src/links.rs) | Downloads phishing lists every 6 hours and answers link checks locally |
 | [`bots.rs`](../api/src/bots.rs) | Bots page backend: trackers, their rooms, privacy, the Bots space |
 | [`steam.rs`](../api/src/steam.rs) | Steam bot: resolves profiles, polls Steam every minute, posts changes |
+| [`watch.rs`](../api/src/watch.rs) | Watch Together cleanup bot: deletes watch rooms (and their uploaded videos) once the call is empty |
 | [`http.rs`](../api/src/http.rs) | Minimal HTTP client for the Docker socket and continuwuity |
 
 ## `client/` (Cinny fork)

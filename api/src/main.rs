@@ -1,5 +1,5 @@
 //! spear-api: runs the backends for the Games page (games.rs), the soundboard (sounds.rs) and GIF
-//! search (gifs.rs), the link-safety check (links.rs) and the Bots page (bots.rs, steam.rs). Callers are identified by their Matrix access token (auth.rs).
+//! search (gifs.rs), the link-safety check (links.rs) the Bots page (bots.rs, steam.rs) and Watch Together cleanup (watch.rs). Callers are identified by their Matrix access token (auth.rs).
 
 mod auth;
 mod bots;
@@ -12,6 +12,7 @@ mod relay;
 mod security;
 mod sounds;
 mod steam;
+mod watch;
 
 use std::{env, net::SocketAddr, sync::Arc};
 
@@ -32,6 +33,7 @@ pub struct AppState {
     bots: Arc<bots::Bots>,
     login: login::LoginGuard,
     relay: relay::Relay,
+    watch: Arc<watch::WatchBot>,
 }
 
 pub type ApiError = (StatusCode, Json<Value>);
@@ -83,8 +85,14 @@ async fn main() {
             required_env("SPEAR_HOST"),
         )
         .await,
+        watch: watch::WatchBot::load(
+            &env::var("SPEAR_MATRIX_ADDR").unwrap_or_else(|_| "127.0.0.1:8008".into()),
+            &env::var("SPEAR_BOTS_DIR").unwrap_or_else(|_| "/var/lib/spear/bots".into()),
+        )
+        .await,
     });
     steam::spawn(app.bots.clone());
+    watch::spawn(app.watch.clone());
 
     let addr: SocketAddr = env::var("SPEAR_API_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8080".into())
@@ -114,6 +122,8 @@ async fn main() {
         .route("/api/bots/trackers/{id}", patch(bots::update).delete(bots::remove))
         .route("/api/bots/trackers/{id}/join", post(bots::join))
         .route("/api/bots/steam/join", get(bots::steam_join))
+        .route("/api/watch/bot", get(watch::bot))
+        .route("/api/watch/uploads", post(watch::report_upload))
         .with_state(app);
 
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind failed");

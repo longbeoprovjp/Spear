@@ -1,11 +1,14 @@
-// Spear: the Watch Together panel shown above the call in watch rooms. Everyone controls playback:
+// Spear: the Watch Together panel shown above the call in watch rooms. Only people in the room's
+// call ("watchers") see the player and control it; everyone else is asked to join the call first.
+// Watchers control playback:
 // play/pause (from our bar or the player's own buttons), seeking (our bar; file and SoundCloud
 // players also report their own seeks), skip, and a shared queue. Each browser follows the shared
 // state from plugins/spear/watch.ts and nudges itself back in sync when it drifts.
-import React, { ChangeEventHandler, FormEventHandler, useCallback, useEffect, useRef, useState } from 'react';
+import React, { ChangeEventHandler, FormEventHandler, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Button, Chip, color, config, Icon, IconButton, Icons, Input, Text } from 'folds';
 import { Room } from 'matrix-js-sdk';
 import { useMatrixClient } from '../../hooks/useMatrixClient';
+import { useCallMembers, useCallSession } from '../../hooks/useCall';
 import { encryptFile, getMxIdLocalPart } from '../../utils/matrix';
 import { inspectLink } from '../../plugins/spear/linkSafety';
 import {
@@ -32,10 +35,32 @@ const clock = (s: number) => {
   return h > 0 ? `${h}:${m.toString().padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 };
 
-export function WatchPanel({ room }: { room: Room }) {
+// The cleanup bot (api/src/watch.rs) deletes the room once everyone has left the call. It has to
+// be in the room to see that, so whoever opens a watch room invites it if it isn't there yet.
+function useInviteCleanupBot(room: Room) {
+  const mx = useMatrixClient();
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/watch/bot', { headers: { Authorization: `Bearer ${mx.getAccessToken() ?? ''}` } })
+      .then((res) => (res.ok ? res.json() : undefined))
+      .then((body) => {
+        const bot: unknown = body?.user_id;
+        if (cancelled || typeof bot !== 'string') return;
+        const membership = room.getMember(bot)?.membership;
+        if (membership === 'join' || membership === 'invite') return;
+        mx.invite(room.roomId, bot).catch(() => undefined);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [mx, room]);
+}
+
+function WatchPlayerPanel({ room, isWatcher }: { room: Room; isWatcher: (userId: string) => boolean }) {
   const mx = useMatrixClient();
   const me = mx.getSafeUserId();
-  const { state, update, latest } = useWatchSync(mx, room);
+  const { state, update, latest } = useWatchSync(mx, room, isWatcher);
   const player = useRef<PlayerHandle>(null);
   const ready = useRef(false);
   const quietUntil = useRef(0);
@@ -196,6 +221,12 @@ export function WatchPanel({ room }: { room: Room }) {
           setUpload(`Uploading ${Math.round((loaded / total) * 100)}%`),
       });
       const mxc = res.content_uri;
+      // So the cleanup bot deletes the file together with the room (it can't read encrypted rooms).
+      fetch('/api/watch/uploads', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${mx.getAccessToken() ?? ''}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ room_id: room.roomId, mxc }),
+      }).catch(() => undefined);
       add({
         id: newItemId(),
         kind: 'upload',
@@ -360,4 +391,36 @@ export function WatchPanel({ room }: { room: Room }) {
       )}
     </Box>
   );
+}
+
+export function WatchPanel({ room }: { room: Room }) {
+  const mx = useMatrixClient();
+  const callMembers = useCallMembers(useCallSession(room));
+  const me = mx.getSafeUserId();
+  const myDevice = mx.getDeviceId();
+  const watching = callMembers.some((m) => m.sender === me && m.deviceId === myDevice);
+  const watcherIds = useMemo(() => new Set(callMembers.map((m) => m.sender)), [callMembers]);
+  const isWatcher = useCallback((userId: string) => watcherIds.has(userId), [watcherIds]);
+  useInviteCleanupBot(room);
+
+  if (!watching) {
+    return (
+      <Box grow="Yes" style={{ padding: config.space.S300, minHeight: 0 }}>
+        <Box
+          grow="Yes"
+          direction="Column"
+          alignItems="Center"
+          justifyContent="Center"
+          gap="200"
+          style={{ background: '#000', borderRadius: config.radii.R400, minHeight: '10rem' }}
+        >
+          <Icon size="600" src={Icons.Play} style={{ color: '#fff', opacity: 0.6 }} />
+          <Text size="T300" style={{ color: '#fff', opacity: 0.8 }} align="Center">
+            Join the call below to watch together.
+          </Text>
+        </Box>
+      </Box>
+    );
+  }
+  return <WatchPlayerPanel room={room} isWatcher={isWatcher} />;
 }

@@ -31,6 +31,7 @@ import { SpearLinkGuard } from './SpearLinkGuard';
 import { buildPopup, SpearPopups, spearPopupsAtom } from './SpearPopups';
 import { SpearPushOpen } from './SpearPushOpen';
 import { SpearPresence } from './SpearPresence';
+import { SpearWatchCleanup } from './SpearWatchCleanup';
 import { playSynthSound } from '../../plugins/spear/notifySound';
 
 function SystemEmojiFeature() {
@@ -305,6 +306,7 @@ export function ClientNonUIFeatures({ children }: ClientNonUIFeaturesProps) {
       <SpearPopups />
       <SpearPushOpen />
       <SpearPresence />
+      <SpearWatchCleanup />
       {children}
     </>
   );

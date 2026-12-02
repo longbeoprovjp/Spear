@@ -26,6 +26,7 @@ All settings live in `server/.env` (mode 600, never committed). After changing o
 | `DOCKER_GID` | spear-api | Group ID of the Docker socket, so spear-api can start game servers |
 | `SPEAR_VAPID_PUBLIC` | Caddy | Web Push public key the app subscribes with; empty = push notifications off (see [Push notifications](operations.md#push-notifications)) |
 | `SPEAR_STEAMBOT_TOKEN` | spear-api | Access token of the bot account; empty = Bots page off |
+| `SPEAR_WATCHBOT_TOKEN` | spear-api | Access token of a server-admin bot account that deletes empty Watch Together rooms (see [Watch Together cleanup](operations.md#watch-together-cleanup)); empty = rooms are kept |
 | `SPEAR_STEAM_KEY` | spear-api | [Steam Web API key](https://steamcommunity.com/dev/apikey); empty = Steam bot off |
 | `BACKUP_OFFSITE_DEST` | offsite-backup.sh | `user@host` that receives encrypted backups |
 | `BACKUP_AGE_RECIPIENT` | offsite-backup.sh | age public key (`age1…`) backups are encrypted to; the private key stays off the server |

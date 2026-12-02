@@ -118,10 +118,16 @@ const wins = (a: SyncedWatchState, b: SyncedWatchState | undefined): boolean => 
 
 const EMPTY = (by: string): SyncedWatchState => ({ v: 1, seq: 0, item: null, playing: false, position: 0, queue: [], by, ts: Date.now() });
 
-/** The room's shared playback state and a function to change it. */
-export function useWatchSync(mx: MatrixClient, room: Room) {
+/**
+ * The room's shared playback state and a function to change it. `isWatcher` says who is in the
+ * room's call right now: live changes from anyone else are ignored, so only watchers control
+ * playback.
+ */
+export function useWatchSync(mx: MatrixClient, room: Room, isWatcher: (userId: string) => boolean) {
   const [state, setState] = useState<SyncedWatchState>();
   const current = useRef<SyncedWatchState>();
+  const watcher = useRef(isWatcher);
+  watcher.current = isWatcher;
 
   const consider = useCallback((s: SyncedWatchState | undefined) => {
     if (s && wins(s, current.current)) {
@@ -159,8 +165,10 @@ export function useWatchSync(mx: MatrixClient, room: Room) {
 
   // Live updates (including our own, as soon as they're sent).
   useEffect(() => {
-    const onTimeline = (ev: MatrixEvent, r: Room | undefined) => {
+    const onTimeline = (ev: MatrixEvent, r: Room | undefined, toStart?: boolean) => {
       if (r?.roomId !== room.roomId) return;
+      // Older history (paged in at the start) is handled by the initial load above.
+      if (!toStart && !watcher.current(ev.getSender() ?? '')) return;
       mx.decryptEventIfNeeded(ev)
         .catch(() => undefined)
         .then(() => consider(parseState(ev)));

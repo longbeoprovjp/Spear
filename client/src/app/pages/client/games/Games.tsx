@@ -28,6 +28,7 @@ type Game = {
   description: string;
   status: GameStatus;
   join: string;
+  copy?: { label: string; value: string }[];
   message: string | null;
 };
 
@@ -60,7 +61,7 @@ function GameCard({
   onAction: (id: string, action: 'start' | 'stop') => Promise<void>;
 }) {
   const [sending, setSending] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<number | null>(null);
   const busy = sending || BUSY.includes(game.status);
   const running = game.status === 'running';
 
@@ -73,10 +74,10 @@ function GameCard({
     }
   };
 
-  const copy = () => {
-    copyToClipboard(game.join);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const copy = (i: number, value: string) => {
+    copyToClipboard(value);
+    setCopied(i);
+    setTimeout(() => setCopied((c) => (c === i ? null : c)), 1500);
   };
 
   return (
@@ -126,13 +127,25 @@ function GameCard({
       )}
 
       {running && (
-        <Box alignItems="Center" gap="200">
-          <Box grow="Yes">
-            <Text size="T300">{game.join}</Text>
-          </Box>
-          <Button size="300" radii="300" variant="Secondary" fill="Soft" onClick={copy}>
-            <Text size="B300">{copied ? 'Copied' : 'Copy'}</Text>
-          </Button>
+        <Box direction="Column" gap="200">
+          <Text size="T300">{game.join}</Text>
+          {(game.copy?.length ?? 0) > 0 && (
+            <Box gap="200" wrap="Wrap">
+              {game.copy?.map((c, i) => (
+                <Button
+                  key={c.label}
+                  size="300"
+                  radii="300"
+                  variant="Secondary"
+                  fill="Soft"
+                  onClick={() => copy(i, c.value)}
+                  before={<Icon size="100" src={copied === i ? Icons.Check : Icons.Link} />}
+                >
+                  <Text size="B300">{copied === i ? 'Copied' : c.label}</Text>
+                </Button>
+              ))}
+            </Box>
+          )}
         </Box>
       )}
     </SequenceCard>
@@ -192,7 +205,7 @@ export function Games() {
                   <PageHero
                     icon={<Icon size="600" src={Icons.Play} />}
                     title="Game Servers"
-                    subTitle="Start a server on the Spear PC, then join with the address shown."
+                    subTitle="Select a game server to play."
                   />
                   <Box direction="Column" gap="300">
                     {error && (

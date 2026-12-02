@@ -113,6 +113,24 @@ The Bots page needs a bot account and, for the Steam bot, a Steam Web API key:
 Tracked Steam profiles need **My profile** and **Game details** set to Public in Steam's privacy settings. Lobby
 links appear only in games that use Steam's own lobby system; in-game room codes can't be detected.
 
+## Watch Together cleanup
+
+Watch Together rooms are temporary. A bot account with server-admin rights deletes them once their call is empty:
+
+1. In the admin room: `!admin users create-user watchbot` (the reply shows the password), then
+   `!admin users make-user-admin @watchbot:<your server>`.
+2. Log in as the bot to get an access token, put it in `SPEAR_WATCHBOT_TOKEN`, then `docker compose up -d api`.
+   The log should show `watch: signed in as @watchbot:…`.
+
+The Watch page invites the bot into each watch room it opens. Every 20 seconds the bot checks its rooms; when a call
+has been empty for 2 minutes (or nobody joined within 30 minutes of creation) it makes each member leave
+(`!admin users force-leave-room`), bans the room 15 seconds later (`!admin rooms moderation ban-room`) and deletes
+the videos uploaded to it (`!admin media delete`). continuwuity has no command that erases a room, so the room's
+encrypted history stays in the database. If the room belongs to a space, invite the bot to the space and make it a
+moderator so it can also take the room out of the space's room list.
+
+The token belongs to a server admin: keep `.env` private.
+
 ## Relay report (Security page)
 
 The relay sends its SSH login attempts and WireGuard tunnel status to Settings → Security every 5 minutes.

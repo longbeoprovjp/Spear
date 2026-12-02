@@ -1,5 +1,5 @@
 {
-  "_comment": "Game servers friends can start from the Games page. Admin-only: spear-api runs exactly these images with these settings, nothing else. Values starting with $ are read from server/.env. {host} in 'join' becomes SPEAR_HOST.",
+  "_comment": "Game servers friends can start from the Games page. Admin-only: spear-api runs exactly these images with these settings, nothing else. Values starting with $ are read from server/.env. {host} in 'join' and 'copy' becomes SPEAR_HOST, {$VAR} the server/.env value. 'copy' lists the values the page gives copy buttons for.",
   "games": [
     {
       "id": "minecraft",
@@ -15,7 +15,8 @@
         "equals": "TRUE",
         "message": "An admin must accept the Minecraft EULA (https://aka.ms/MinecraftEULA) by setting SPEAR_MINECRAFT_EULA=TRUE in server/.env."
       },
-      "join": "Minecraft → Multiplayer → Add Server → {host}"
+      "join": "Minecraft → Multiplayer → Add Server → {host}",
+      "copy": [{ "label": "Copy address", "value": "{host}" }]
     },
     {
       "id": "valheim",
@@ -39,7 +40,11 @@
         "min_length": 5,
         "message": "An admin must set SPEAR_VALHEIM_PASSWORD (5+ characters) in server/.env."
       },
-      "join": "Valheim → Join Game → Add server → {host}:2456. Password: {$SPEAR_VALHEIM_PASSWORD}"
+      "join": "Valheim → Join Game → Add server → {host}:2456. Password: {$SPEAR_VALHEIM_PASSWORD}",
+      "copy": [
+        { "label": "Copy address", "value": "{host}:2456" },
+        { "label": "Copy password", "value": "{$SPEAR_VALHEIM_PASSWORD}" }
+      ]
     },
     {
       "id": "terraria",
@@ -60,7 +65,11 @@
         "env": "SPEAR_TERRARIA_PASSWORD",
         "message": "An admin must set SPEAR_TERRARIA_PASSWORD in server/.env."
       },
-      "join": "Terraria → Multiplayer → Join via IP → {host}, port 7777. Password: {$SPEAR_TERRARIA_PASSWORD}"
+      "join": "Terraria → Multiplayer → Join via IP → {host}, port 7777. Password: {$SPEAR_TERRARIA_PASSWORD}",
+      "copy": [
+        { "label": "Copy address", "value": "{host}" },
+        { "label": "Copy password", "value": "{$SPEAR_TERRARIA_PASSWORD}" }
+      ]
     }
   ]
 }

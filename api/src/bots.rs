@@ -66,7 +66,7 @@ fn now() -> u64 {
 }
 
 /// Percent-encode one URL path segment (room ids contain '!' and ':').
-fn enc(s: &str) -> String {
+pub(crate) fn enc(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
@@ -89,7 +89,7 @@ pub struct Matrix {
 }
 
 impl Matrix {
-    async fn connect(addr: &str, token: String) -> Result<Self, String> {
+    pub(crate) async fn connect(addr: &str, token: String) -> Result<Self, String> {
         let http = reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
         let mut m = Self { base: format!("http://{addr}/_matrix/client/v3"), token, user_id: String::new(), http, txn: AtomicU64::new(now() * 1000) };
         m.user_id = m.call(reqwest::Method::GET, "/account/whoami", None).await?["user_id"]
@@ -99,7 +99,7 @@ impl Matrix {
         Ok(m)
     }
 
-    async fn call(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, String> {
+    pub(crate) async fn call(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, String> {
         let mut req = self.http.request(method, format!("{}{path}", self.base)).bearer_auth(&self.token);
         if let Some(b) = body {
             req = req.json(&b);
