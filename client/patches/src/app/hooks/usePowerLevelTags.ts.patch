@@ -1,0 +1,15 @@
+diff --git a/src/app/hooks/usePowerLevelTags.ts b/src/app/hooks/usePowerLevelTags.ts
+index 0a6cca5..2656ee8 100644
+--- a/src/app/hooks/usePowerLevelTags.ts
++++ b/src/app/hooks/usePowerLevelTags.ts
+@@ -46,8 +46,9 @@ export const getUsedPowers = (powerLevels: IPowerLevels): Set<number> => {
+ };
+ 
+ const DEFAULT_TAGS: PowerLevelTags = {
++  // Spear: room creators' level. Upstream calls it 'Goku' (a "over 9000" joke).
+   9001: {
+-    name: 'Goku',
++    name: 'Owner',
+     color: '#ff6a00',
+   },
+   150: {

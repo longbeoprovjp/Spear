@@ -35,6 +35,8 @@ pub const MAX_PER_USER: usize = 10;
 /// State event on the Bots space; the web app hides spaces carrying it from the sidebar.
 const BOTS_SPACE_MARKER: &str = "io.spear.bots_space";
 const MAX_NAME_CHARS: usize = 40;
+/// The bot's name in the games room.
+const GAMES_BOT_NAME: &str = "Game servers";
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -183,6 +185,8 @@ pub struct Bots {
     /// Room (address or id) where the bot says when a game server comes up or goes down:
     /// SPEAR_GAMES_ROOM, default the games room (#games, set up by the web app). None = off.
     games_room: Option<String>,
+    /// The games room's id once the bot has joined it and taken its name there (see `announce`).
+    games_room_id: Mutex<Option<String>>,
     file: PathBuf,
     store: Mutex<Store>,
 }
@@ -242,7 +246,7 @@ impl Bots {
             }
         }
         let games_room = games_room(std::env::var("SPEAR_GAMES_ROOM").ok(), &host);
-        Arc::new(Self { matrix, steam_key, host, http, web: web::client(), games_room, file, store: Mutex::new(store) })
+        Arc::new(Self { matrix, steam_key, host, http, web: web::client(), games_room, games_room_id: Mutex::new(None), file, store: Mutex::new(store) })
     }
 
     async fn save(&self, store: &Store) -> Result<(), ApiError> {
@@ -364,21 +368,36 @@ impl Bots {
         }
     }
 
-    /// Posts in the game announcements room (#games unless SPEAR_GAMES_ROOM says otherwise). The bot joins it first: joining a room it's already in does nothing.
+    /// Posts in the game announcements room (#games unless SPEAR_GAMES_ROOM says otherwise).
+    /// The first time (after each spear-api start, or after a post failed) the bot joins the room
+    /// and takes the name "Game servers" there. It doesn't join before every post: a repeat join
+    /// can rewrite its membership with the account name and undo that.
     /// `notify`: a normal message (people get notified as for any chat message) rather than a
     /// notice (never notifies).
     pub async fn announce(&self, text: &str, html: &str, notify: bool) {
         let (Some(bot), Some(room)) = (&self.matrix, &self.games_room) else { return };
-        let room_id = match bot.call(reqwest::Method::POST, &format!("/join/{}", enc(room)), Some(json!({}))).await {
-            Ok(v) => v["room_id"].as_str().unwrap_or(room).to_string(),
-            Err(e) => {
-                eprintln!("games: can't join {room} to post game server news: {e}");
-                return;
+        let mut joined = self.games_room_id.lock().await;
+        if joined.is_none() {
+            let room_id = match bot.call(reqwest::Method::POST, &format!("/join/{}", enc(room)), Some(json!({}))).await {
+                Ok(v) => v["room_id"].as_str().unwrap_or(room).to_string(),
+                Err(e) => {
+                    eprintln!("games: can't join {room} to post game server news: {e}");
+                    return;
+                }
+            };
+            // The bot account also runs people's Steam bots ("Kai's Steam"), so it keeps its
+            // account name and is called "Game servers" in this room only.
+            let member = json!({ "membership": "join", "displayname": GAMES_BOT_NAME });
+            if let Err(e) = bot.put_state(&room_id, "m.room.member", &bot.user_id, member).await {
+                eprintln!("games: couldn't set the bot's name in {room}: {e}");
             }
-        };
+            *joined = Some(room_id);
+        }
+        let room_id = joined.clone().unwrap_or_default();
         let sent = if notify { bot.message(&room_id, text, html, &[]).await } else { bot.notice(&room_id, text, html).await };
         if let Err(e) = sent {
             eprintln!("games: posting in {room} failed: {e}");
+            *joined = None; // join again next time (e.g. the bot was removed)
         }
     }
 
@@ -401,6 +420,7 @@ impl Bots {
             http: reqwest::Client::new(),
             web: reqwest::Client::new(),
             games_room: None,
+            games_room_id: Mutex::new(None),
             file: PathBuf::from("/nonexistent/bots.json"),
             store: Mutex::new(Store::default()),
         }
