@@ -1,0 +1,36 @@
+diff --git a/src/app/pages/client/sidebar/SpaceTabs.tsx b/src/app/pages/client/sidebar/SpaceTabs.tsx
+index 6fc528a..b150911 100644
+--- a/src/app/pages/client/sidebar/SpaceTabs.tsx
++++ b/src/app/pages/client/sidebar/SpaceTabs.tsx
+@@ -93,6 +93,8 @@ import { useOpenSpaceSettings } from '../../../state/hooks/spaceSettings';
+ import { useRoomCreators } from '../../../hooks/useRoomCreators';
+ import { useRoomPermissions } from '../../../hooks/useRoomPermissions';
+ import { InviteUserPrompt } from '../../../components/invite-user-prompt';
++import { BOTS_SPACE_STATE, isBotsSpace } from '../../../plugins/spear/botRooms';
++import { useStateEventCallback } from '../../../hooks/useStateEventCallback';
+ 
+ type SpaceMenuProps = {
+   room: Room;
+@@ -613,7 +615,21 @@ export function SpaceTabs({ scrollRef }: SpaceTabsProps) {
+   const mx = useMatrixClient();
+   const screenSize = useScreenSizeContext();
+   const roomToParents = useAtomValue(roomToParentsAtom);
+-  const orphanSpaces = useOrphanSpaces(mx, allRoomsAtom, roomToParents);
++  const allOrphanSpaces = useOrphanSpaces(mx, allRoomsAtom, roomToParents);
++  // Spear: the Bots space lives under the Bots page, not in the sidebar. Its marker can arrive
++  // after the space is already listed (from the cache), so recount when one comes in.
++  const [botsMarkers, setBotsMarkers] = useState(0);
++  useStateEventCallback(
++    mx,
++    useCallback((event) => {
++      if (event.getType() === BOTS_SPACE_STATE) setBotsMarkers((n) => n + 1);
++    }, [])
++  );
++  const orphanSpaces = useMemo(
++    () => allOrphanSpaces.filter((id) => !isBotsSpace(mx, id)),
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++    [mx, allOrphanSpaces, botsMarkers]
++  );
+   const [sidebarItems, localEchoSidebarItem] = useSidebarItems(orphanSpaces);
+   const navToActivePath = useAtomValue(useNavToActivePathAtom());
+   const [openedFolder, setOpenedFolder] = useAtom(useOpenedSidebarFolderAtom());

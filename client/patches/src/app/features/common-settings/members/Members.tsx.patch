@@ -1,0 +1,16 @@
+diff --git a/src/app/features/common-settings/members/Members.tsx b/src/app/features/common-settings/members/Members.tsx
+index 15cd1d0..81cf68a 100644
+--- a/src/app/features/common-settings/members/Members.tsx
++++ b/src/app/features/common-settings/members/Members.tsx
+@@ -311,7 +311,10 @@ export function Members({ requestClose }: MembersProps) {
+                   const tagOrMember = flattenTagMembers[vItem.index];
+ 
+                   if ('userId' in tagOrMember) {
+-                    const server = getMxIdServer(tagOrMember.userId);
++                    // Spear: no badge for our own server's members
++                    const memberServer = getMxIdServer(tagOrMember.userId);
++                    const server =
++                      memberServer !== getMxIdServer(mx.getUserId() ?? '') ? memberServer : undefined;
+                     return (
+                       <VirtualTile
+                         virtualItem={vItem}

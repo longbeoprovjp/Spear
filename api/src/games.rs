@@ -107,7 +107,13 @@ pub struct Games {
     busy: Mutex<HashMap<String, Busy>>,
     /// When each person sent their recent game requests, for the daily limit.
     requests: Mutex<HashMap<String, Vec<u64>>>,
+    /// Who last pressed Start / Stop on each game, for the chat announcements.
+    started_by: Mutex<HashMap<String, String>>,
+    stopped_by: Mutex<HashMap<String, String>>,
 }
+
+/// How often the announcer checks whether game servers came up or went down.
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Game requests one person can send per day.
 const REQUESTS_PER_DAY: usize = 5;
@@ -179,6 +185,82 @@ fn parse_catalog(text: &str) -> Result<Catalog, serde_json::Error> {
     Ok(catalog)
 }
 
+/// A change the announcer posts about.
+#[derive(Debug, PartialEq)]
+enum Change {
+    Online,
+    Offline,
+}
+
+/// Compares the last known state with now. Unknown readings (None) never count as a change, and
+/// the first reading after spear-api starts only sets the baseline, so a restart of spear-api
+/// doesn't announce servers that were already running.
+fn change(before: Option<bool>, now: Option<bool>) -> Option<Change> {
+    match (before?, now?) {
+        (false, true) => Some(Change::Online),
+        (true, false) => Some(Change::Offline),
+        _ => None,
+    }
+}
+
+/// The chat text (plain, html) for a change. The join details (address, password) stay on the
+/// Games page, which only signed-in members see; the chat room may be readable more widely.
+fn announcement(game: &str, change: &Change, by: Option<&str>) -> (String, String) {
+    let html_by = by.map(crate::bots::escape_html);
+    let g = crate::bots::escape_html(game);
+    match (change, by, html_by) {
+        (Change::Online, Some(by), Some(h)) => (
+            format!("🎮 The {game} server is online, started by {by}. Join details are on the Games page."),
+            format!("🎮 The <b>{g}</b> server is online, started by {h}. Join details are on the Games page."),
+        ),
+        (Change::Online, ..) => (
+            format!("🎮 The {game} server is online. Join details are on the Games page."),
+            format!("🎮 The <b>{g}</b> server is online. Join details are on the Games page."),
+        ),
+        (Change::Offline, Some(by), Some(h)) => {
+            (format!("The {game} server was stopped by {by}."), format!("The <b>{g}</b> server was stopped by {h}."))
+        }
+        (Change::Offline, ..) => (format!("The {game} server went offline."), format!("The <b>{g}</b> server went offline.")),
+    }
+}
+
+/// Watches the game servers and posts in chat when one comes up or goes down (including crashes
+/// and servers stopped outside the Games page). "Online" is a normal message, so people get
+/// notified as for any chat message; "offline" is a quiet notice.
+pub fn spawn(app: Arc<AppState>) {
+    if app.bots.matrix.is_none() || app.games.catalog.games.is_empty() {
+        return;
+    }
+    tokio::spawn(async move {
+        let mut last: HashMap<String, bool> = HashMap::new();
+        loop {
+            for game in &app.games.catalog.games {
+                let now = app.games.is_up(&game.id).await;
+                let Some(up) = now else { continue };
+                let before = last.insert(game.id.clone(), up);
+                let Some(c) = change(before, now) else { continue };
+                // Take who did it, and forget the other one so a stale name can't be blamed later
+                // (e.g. a Stop on an already stopped server, then a crash days later).
+                let (mut started, mut stopped) = (app.games.started_by.lock().await, app.games.stopped_by.lock().await);
+                let (who, stale) = match c {
+                    Change::Online => (started.remove(&game.id), stopped.remove(&game.id)),
+                    Change::Offline => (stopped.remove(&game.id), started.remove(&game.id)),
+                };
+                drop((started, stopped, stale));
+                let by = who;
+                let by = match by {
+                    Some(user) => Some(app.bots.display_name(&user).await),
+                    None => None,
+                };
+                let (text, html) = announcement(&game.name, &c, by.as_deref());
+                println!("{text}");
+                app.bots.announce(&text, &html, c == Change::Online).await;
+            }
+            tokio::time::sleep(WATCH_EVERY).await;
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,6 +292,8 @@ mod tests {
             pictures: dir.clone(),
             busy: Mutex::new(HashMap::new()),
             requests: Mutex::new(HashMap::new()),
+            started_by: Mutex::new(HashMap::new()),
+            stopped_by: Mutex::new(HashMap::new()),
         };
         let (path, mime, _) = games.picture_of("valheim").unwrap();
         assert_eq!((path, mime), (dir.join("valheim.png"), "image/png"));
@@ -264,6 +348,24 @@ mod tests {
     }
 
     #[test]
+    fn changes_need_a_known_before_and_after() {
+        assert_eq!(change(Some(false), Some(true)), Some(Change::Online));
+        assert_eq!(change(Some(true), Some(false)), Some(Change::Offline));
+        assert_eq!(change(None, Some(true)), None, "spear-api just started: baseline only");
+        assert_eq!(change(Some(false), None), None);
+        assert_eq!(change(Some(true), Some(true)), None);
+    }
+
+    #[test]
+    fn announcements() {
+        let (text, html) = announcement("Valheim", &Change::Online, Some("Kai <3"));
+        assert_eq!(text, "🎮 The Valheim server is online, started by Kai <3. Join details are on the Games page.");
+        assert!(html.contains("<b>Valheim</b>") && html.contains("Kai &lt;3"));
+        assert_eq!(announcement("Valheim", &Change::Offline, None).0, "The Valheim server went offline.");
+        assert_eq!(announcement("Valheim", &Change::Offline, Some("Kai")).0, "The Valheim server was stopped by Kai.");
+    }
+
+    #[test]
     fn extra_volume_names() {
         assert_eq!(extra_volume("valheim", "/opt/valheim"), "spear-game-valheim-opt-valheim");
     }
@@ -300,6 +402,29 @@ impl Games {
             pictures: PathBuf::from(env::var("SPEAR_GAME_PICTURES").unwrap_or_else(|_| "/etc/spear/game-pictures".into())),
             requests: Mutex::new(HashMap::new()),
             busy: Mutex::new(HashMap::new()),
+            started_by: Mutex::new(HashMap::new()),
+            stopped_by: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Is the game server up for players? Some(true) = running and not still starting or failing
+    /// its health check; Some(false) = not running; None = can't tell yet (starting, unhealthy,
+    /// Docker unreachable), so the announcer waits.
+    async fn is_up(&self, id: &str) -> Option<bool> {
+        let r = http::docker(&self.docker_sock, Method::GET, &format!("/containers/{}/json", container(id)), None).await.ok()?;
+        if r.status == 404 {
+            return Some(false);
+        }
+        if !r.ok() {
+            return None;
+        }
+        let state = &r.json()["State"];
+        if !state["Running"].as_bool().unwrap_or(false) {
+            return Some(false);
+        }
+        match state["Health"]["Status"].as_str().unwrap_or("none") {
+            "starting" | "unhealthy" => None,
+            _ => Some(true),
         }
     }
 
@@ -538,6 +663,7 @@ pub async fn start(State(app): State<Arc<AppState>>, Path(id): Path<String>, hea
         busy.insert(id.clone(), Busy::Starting);
     }
     println!("{user} started {id}");
+    app.games.started_by.lock().await.insert(id.clone(), user.clone());
 
     let app2 = app.clone();
     tokio::spawn(async move {
@@ -561,6 +687,7 @@ pub async fn stop(State(app): State<Arc<AppState>>, Path(id): Path<String>, head
     }
     app.games.busy.lock().await.insert(id.clone(), Busy::Stopping);
     println!("{user} stopped {id}");
+    app.games.stopped_by.lock().await.insert(id.clone(), user.clone());
 
     let app2 = app.clone();
     tokio::spawn(async move {

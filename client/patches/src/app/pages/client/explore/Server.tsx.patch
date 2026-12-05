@@ -1,0 +1,69 @@
+diff --git a/src/app/pages/client/explore/Server.tsx b/src/app/pages/client/explore/Server.tsx
+index 48f267c..c874b3b 100644
+--- a/src/app/pages/client/explore/Server.tsx
++++ b/src/app/pages/client/explore/Server.tsx
+@@ -31,7 +31,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+ import FocusTrap from 'focus-trap-react';
+ import { useAtomValue } from 'jotai';
+ import { useQuery } from '@tanstack/react-query';
+-import { MatrixClient, Method, RoomType } from 'matrix-js-sdk';
++import { IPublicRoomsChunkRoom, MatrixClient, Method, RoomType } from 'matrix-js-sdk';
+ import { Page, PageContent, PageContentCenter, PageHeader } from '../../../components/page';
+ import { useMatrixClient } from '../../../hooks/useMatrixClient';
+ import { RoomTopicViewer } from '../../../components/room-topic-viewer';
+@@ -45,6 +45,7 @@ import { getMxIdServer } from '../../../utils/matrix';
+ import { stopPropagation } from '../../../utils/keyboard';
+ import { ScreenSize, useScreenSizeContext } from '../../../hooks/useScreenSize';
+ import { BackRouteHandler } from '../../../components/BackRouteHandler';
++import { SpearRoomPreview } from './SpearRoomPreview';
+ 
+ const useServerSearchParams = (searchParams: URLSearchParams): ExploreServerPathSearchParams =>
+   useMemo(
+@@ -348,6 +349,10 @@ export function PublicRooms() {
+   const allRooms = useAtomValue(allRoomsAtom);
+   const { navigateSpace, navigateRoom } = useRoomNavigate();
+   const screenSize = useScreenSizeContext();
++  // Spear: View on a room you haven't joined opens a preview (Back returns here).
++  const [preview, setPreview] = useState<IPublicRoomsChunkRoom>();
++  // Spear: our own server's rooms are just "Public rooms", not the server's domain.
++  const serverLabel = server === userServer ? 'Public rooms' : server;
+ 
+   const [searchParams] = useSearchParams();
+   const serverSearchParams = useServerSearchParams(searchParams);
+@@ -468,6 +473,10 @@ export function PublicRooms() {
+     explore({ instance: instanceId, since: undefined });
+   };
+ 
++  if (preview) {
++    return <SpearRoomPreview room={preview} onBack={() => setPreview(undefined)} />;
++  }
++
+   return (
+     <Page>
+       <PageHeader balance>
+@@ -481,7 +490,7 @@ export function PublicRooms() {
+                 before={<Icon size="100" src={Icons.ArrowLeft} />}
+                 onClick={handleSearchClear}
+               >
+-                <Text size="T300">{server}</Text>
++                <Text size="T300">{serverLabel}</Text>
+               </Chip>
+             </Box>
+ 
+@@ -509,7 +518,7 @@ export function PublicRooms() {
+             <Box grow="Yes" justifyContent="Center" alignItems="Center" gap="200">
+               {screenSize !== ScreenSize.Mobile && <Icon size="400" src={Icons.Server} />}
+               <Text size="H3" truncate>
+-                {server}
++                {serverLabel}
+               </Text>
+             </Box>
+             <Box grow="Yes" basis="No" />
+@@ -604,6 +613,7 @@ export function PublicRooms() {
+                                   ? navigateSpace
+                                   : navigateRoom
+                               }
++                              onPreview={() => setPreview(chunkRoom)}
+                               renderTopicViewer={(name, topic, requestClose) => (
+                                 <RoomTopicViewer
+                                   name={name}

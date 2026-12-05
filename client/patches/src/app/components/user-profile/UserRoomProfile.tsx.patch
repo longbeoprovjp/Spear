@@ -1,5 +1,5 @@
 diff --git a/src/app/components/user-profile/UserRoomProfile.tsx b/src/app/components/user-profile/UserRoomProfile.tsx
-index 78d201e..2c21a46 100644
+index 78d201e..13da707 100644
 --- a/src/app/components/user-profile/UserRoomProfile.tsx
 +++ b/src/app/components/user-profile/UserRoomProfile.tsx
 @@ -15,6 +15,7 @@ import { PowerChip } from './PowerChip';
@@ -10,12 +10,17 @@ index 78d201e..2c21a46 100644
  import { Membership } from '../../../types/matrix/room';
  import { useRoomCreators } from '../../hooks/useRoomCreators';
  import { useRoomPermissions } from '../../hooks/useRoomPermissions';
-@@ -51,6 +52,8 @@ export function UserRoomProfile({ userId }: UserRoomProfileProps) {
+@@ -51,8 +52,12 @@ export function UserRoomProfile({ userId }: UserRoomProfileProps) {
  
    const member = room.getMember(userId);
    const membership = useMembership(room, userId);
 +  // Spear: re-read the avatar and name below when this member changes them.
 +  useMemberUpdates(room, userId);
  
-   const server = getMxIdServer(userId);
+-  const server = getMxIdServer(userId);
++  // Spear: only show the server for people from another server; ours is everyone's.
++  const userServer = getMxIdServer(userId);
++  const server = userServer !== getMxIdServer(myUserId) ? userServer : undefined;
    const displayName = getMemberDisplayName(room, userId);
+   const avatarMxc = getMemberAvatarMxc(room, userId);
+   const avatarUrl = (avatarMxc && mxcUrlToHttp(mx, avatarMxc, useAuthentication)) ?? undefined;

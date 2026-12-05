@@ -1,0 +1,23 @@
+diff --git a/src/app/pages/client/home/Home.tsx b/src/app/pages/client/home/Home.tsx
+index d87db96..71d2b46 100644
+--- a/src/app/pages/client/home/Home.tsx
++++ b/src/app/pages/client/home/Home.tsx
+@@ -19,6 +19,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
+ import { useAtom, useAtomValue } from 'jotai';
+ import FocusTrap from 'focus-trap-react';
+ import { factoryRoomIdByActivity, factoryRoomIdByAtoZ } from '../../../utils/sort';
++import { generalAlias } from '../SpearGeneralRoom';
+ import {
+   NavButton,
+   NavCategory,
+@@ -215,6 +216,10 @@ export function Home() {
+         ? factoryRoomIdByActivity(mx)
+         : factoryRoomIdByAtoZ(mx)
+     );
++    // Spear: the server's general chat always comes first.
++    const general = generalAlias(mx.getDomain() ?? '');
++    const at = items.findIndex((id) => mx.getRoom(id)?.getCanonicalAlias() === general);
++    if (at > 0) items.unshift(...items.splice(at, 1));
+     if (closedCategories.has(DEFAULT_CATEGORY_ID)) {
+       return items.filter((rId) => roomToUnread.has(rId) || rId === selectedRoomId);
+     }

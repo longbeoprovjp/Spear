@@ -49,9 +49,10 @@ services:
       # 1 GiB on the 8 GB Dell; 2 GiB (2147483648) once the server has 16 GB.
       CONTINUWUITY_MAX_REQUEST_SIZE: ${SPEAR_MAX_UPLOAD:-1073741824}
       CONTINUWUITY_MATRIX_RTC__FOCI: '[{ type = "livekit", livekit_service_url = "https://${SPEAR_HOST}" }]'
-      # New accounts join these rooms/spaces automatically (like a Discord invite link).
-      # Set SPEAR_AUTO_JOIN in .env, e.g. ["#lobby:chat.example.com"]. Targets must be public.
-      CONTINUWUITY_AUTO_JOIN_ROOMS: ${SPEAR_AUTO_JOIN:-[]}
+      # Rooms every new account joins: the server's general chat (the web app gives it this
+      # address, see SpearGeneralRoom.tsx). Other rooms are found in Explore Community.
+      # Override with SPEAR_AUTO_JOIN in .env; targets must be public.
+      CONTINUWUITY_AUTO_JOIN_ROOMS: ${SPEAR_AUTO_JOIN:-["#general:${SPEAR_HOST}"]}
     volumes:
       - continuwuity_data:/var/lib/continuwuity
     restart: unless-stopped
@@ -106,6 +107,9 @@ services:
       # (steamcommunity.com/dev/apikey). Either empty = that bot is off.
       SPEAR_STEAMBOT_TOKEN: ${SPEAR_STEAMBOT_TOKEN:-}
       SPEAR_STEAM_KEY: ${SPEAR_STEAM_KEY:-}
+      # Where the bot says a game server came online or went offline. Unset = the general
+      # chat; set it empty in .env to turn the messages off.
+      SPEAR_GAMES_ROOM: ${SPEAR_GAMES_ROOM-#general:${SPEAR_HOST}}
       # Watch Together cleanup: token of a server-admin bot account that deletes watch rooms
       # once everyone has left the call (api/src/watch.rs). Empty = rooms are kept.
       SPEAR_WATCHBOT_TOKEN: ${SPEAR_WATCHBOT_TOKEN:-}

@@ -1,5 +1,5 @@
 diff --git a/src/app/pages/client/explore/Explore.tsx b/src/app/pages/client/explore/Explore.tsx
-index dae8316..6b31a1e 100644
+index dae8316..f93c1f1 100644
 --- a/src/app/pages/client/explore/Explore.tsx
 +++ b/src/app/pages/client/explore/Explore.tsx
 @@ -166,6 +166,10 @@ export function Explore() {
@@ -53,3 +53,13 @@ index dae8316..6b31a1e 100644
              {userServer && (
                <NavItem
                  variant="Background"
+@@ -216,7 +222,8 @@ export function Explore() {
+                       </Avatar>
+                       <Box as="span" grow="Yes">
+                         <Text as="span" size="Inherit" truncate>
+-                          {userServer}
++                          {/* Spear: our own server's rooms, without its domain */}
++                          Public rooms
+                         </Text>
+                       </Box>
+                     </Box>

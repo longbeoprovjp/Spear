@@ -1,5 +1,5 @@
 diff --git a/src/app/pages/client/ClientNonUIFeatures.tsx b/src/app/pages/client/ClientNonUIFeatures.tsx
-index ce952bf..f29e484 100644
+index ce952bf..99eaddb 100644
 --- a/src/app/pages/client/ClientNonUIFeatures.tsx
 +++ b/src/app/pages/client/ClientNonUIFeatures.tsx
 @@ -1,4 +1,4 @@
@@ -8,21 +8,22 @@ index ce952bf..f29e484 100644
  import React, { ReactNode, useCallback, useEffect, useRef } from 'react';
  import { useNavigate } from 'react-router-dom';
  import { RoomEvent, RoomEventHandlerMap } from 'matrix-js-sdk';
-@@ -26,6 +26,13 @@ import { getMxIdLocalPart, mxcUrlToHttp } from '../../utils/matrix';
+@@ -26,6 +26,14 @@ import { getMxIdLocalPart, mxcUrlToHttp } from '../../utils/matrix';
  import { useSelectedRoom } from '../../hooks/router/useSelectedRoom';
  import { useInboxNotificationsSelected } from '../../hooks/router/useInbox';
  import { useMediaAuthentication } from '../../hooks/useMediaAuthentication';
-+import { SpearAutoJoin } from './SpearAutoJoin';
++import { SpearGeneralRoom } from './SpearGeneralRoom';
 +import { SpearLinkGuard } from './SpearLinkGuard';
 +import { buildPopup, SpearPopups, spearPopupsAtom } from './SpearPopups';
 +import { SpearPushOpen } from './SpearPushOpen';
 +import { SpearPresence } from './SpearPresence';
 +import { SpearWatchCleanup } from './SpearWatchCleanup';
++import { SpearMoveToSpaceHost } from '../../features/room-nav/SpearMoveToSpace';
 +import { playSynthSound } from '../../plugins/spear/notifySound';
  
  function SystemEmojiFeature() {
    const [twitterEmoji] = useSetting(settingsAtom, 'twitterEmoji');
-@@ -128,6 +135,9 @@ function InviteNotifications() {
+@@ -128,6 +136,9 @@ function InviteNotifications() {
    );
  }
  
@@ -32,7 +33,7 @@ index ce952bf..f29e484 100644
  function MessageNotifications() {
    const audioRef = useRef<HTMLAudioElement>(null);
    const notifRef = useRef<Notification>();
-@@ -136,6 +146,11 @@ function MessageNotifications() {
+@@ -136,6 +147,11 @@ function MessageNotifications() {
    const useAuthentication = useMediaAuthentication();
    const [showNotifications] = useSetting(settingsAtom, 'showNotifications');
    const [notificationSound] = useSetting(settingsAtom, 'isNotificationSounds');
@@ -44,7 +45,7 @@ index ce952bf..f29e484 100644
  
    const navigate = useNavigate();
    const notificationSelected = useInboxNotificationsSelected();
-@@ -186,6 +201,16 @@ function MessageNotifications() {
+@@ -186,6 +202,16 @@ function MessageNotifications() {
        data
      ) => {
        if (mx.getSyncState() !== 'SYNCING') return;
@@ -61,7 +62,7 @@ index ce952bf..f29e484 100644
        if (document.hasFocus() && (selectedRoomId === room?.roomId || notificationSelected)) return;
        if (
          !room ||
-@@ -226,8 +251,15 @@ function MessageNotifications() {
+@@ -226,8 +252,15 @@ function MessageNotifications() {
          });
        }
  
@@ -78,7 +79,7 @@ index ce952bf..f29e484 100644
        }
      };
      mx.on(RoomEvent.Timeline, handleTimelineEvent);
-@@ -243,6 +275,10 @@ function MessageNotifications() {
+@@ -243,6 +276,10 @@ function MessageNotifications() {
      notify,
      selectedRoomId,
      useAuthentication,
@@ -89,16 +90,17 @@ index ce952bf..f29e484 100644
    ]);
  
    return (
-@@ -265,6 +301,12 @@ export function ClientNonUIFeatures({ children }: ClientNonUIFeaturesProps) {
+@@ -265,6 +302,13 @@ export function ClientNonUIFeatures({ children }: ClientNonUIFeaturesProps) {
        <FaviconUpdater />
        <InviteNotifications />
        <MessageNotifications />
-+      <SpearAutoJoin />
++      <SpearGeneralRoom />
 +      <SpearLinkGuard />
 +      <SpearPopups />
 +      <SpearPushOpen />
 +      <SpearPresence />
 +      <SpearWatchCleanup />
++      <SpearMoveToSpaceHost />
        {children}
      </>
    );

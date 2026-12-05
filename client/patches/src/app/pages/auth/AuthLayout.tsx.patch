@@ -1,8 +1,8 @@
 diff --git a/src/app/pages/auth/AuthLayout.tsx b/src/app/pages/auth/AuthLayout.tsx
-index 3943f42..844590a 100644
+index 3943f42..b88be48 100644
 --- a/src/app/pages/auth/AuthLayout.tsx
 +++ b/src/app/pages/auth/AuthLayout.tsx
-@@ -134,8 +134,8 @@ export function AuthLayout() {
+@@ -134,22 +134,25 @@ export function AuthLayout() {
          <Box direction="Column" className={css.AuthCard}>
            <Header className={css.AuthHeader} size="600" variant="Surface">
              <Box grow="Yes" direction="Row" gap="300" alignItems="Center">
@@ -13,3 +13,31 @@ index 3943f42..844590a 100644
              </Box>
            </Header>
            <Box className={css.AuthCardContent} direction="Column">
+-            <Box direction="Column" gap="100">
+-              <Text as="label" size="L400" priority="300">
+-                Homeserver
+-              </Text>
+-              <ServerPicker
+-                server={server}
+-                serverList={clientConfig.homeserverList ?? []}
+-                allowCustomServer={clientConfig.allowCustomHomeservers}
+-                onServerChange={selectServer}
+-              />
+-            </Box>
++            {/* Spear: with one fixed server there's nothing to pick; don't show its domain. */}
++            {(clientConfig.allowCustomHomeservers || (clientConfig.homeserverList?.length ?? 0) > 1) && (
++              <Box direction="Column" gap="100">
++                <Text as="label" size="L400" priority="300">
++                  Homeserver
++                </Text>
++                <ServerPicker
++                  server={server}
++                  serverList={clientConfig.homeserverList ?? []}
++                  allowCustomServer={clientConfig.allowCustomHomeservers}
++                  onServerChange={selectServer}
++                />
++              </Box>
++            )}
+             {discoveryState.status === AsyncStatus.Loading && (
+               <AuthLayoutLoading message="Looking for homeserver..." />
+             )}

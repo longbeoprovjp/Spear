@@ -1,0 +1,62 @@
+diff --git a/src/app/components/room-card/RoomCard.tsx b/src/app/components/room-card/RoomCard.tsx
+index 34a7e24..433a774 100644
+--- a/src/app/components/room-card/RoomCard.tsx
++++ b/src/app/components/room-card/RoomCard.tsx
+@@ -141,6 +141,8 @@ type RoomCardProps = {
+   roomType?: string;
+   viaServers?: string[];
+   onView?: (roomId: string) => void;
++  /** Spear: rooms you haven't joined show View (a preview with Join) instead of joining at once. */
++  onPreview?: () => void;
+   renderTopicViewer: (name: string, topic: string, requestClose: () => void) => ReactNode;
+ };
+ 
+@@ -156,6 +158,7 @@ export const RoomCard = as<'div', RoomCardProps>(
+       roomType,
+       viaServers,
+       onView,
++      onPreview,
+       renderTopicViewer,
+       ...props
+     },
+@@ -170,7 +173,8 @@ export const RoomCard = as<'div', RoomCardProps>(
+     );
+ 
+     const fallbackName = getMxIdLocalPart(roomIdOrAlias) ?? roomIdOrAlias;
+-    const fallbackTopic = roomIdOrAlias;
++    // Spear: no topic means no topic line (not the room's address, which has the server's domain).
++    const fallbackTopic = '';
+ 
+     const avatar = joinedRoom
+       ? getRoomAvatarUrl(mx, joinedRoom, 96, useAuthentication)
+@@ -230,9 +234,11 @@ export const RoomCard = as<'div', RoomCardProps>(
+         </Box>
+         <Box grow="Yes" direction="Column" gap="100">
+           <RoomCardName>{roomName}</RoomCardName>
+-          <RoomCardTopic onClick={openTopic} onKeyDown={onEnterOrSpace(openTopic)} tabIndex={0}>
+-            {roomTopic}
+-          </RoomCardTopic>
++          {roomTopic && (
++            <RoomCardTopic onClick={openTopic} onKeyDown={onEnterOrSpace(openTopic)} tabIndex={0}>
++              {roomTopic}
++            </RoomCardTopic>
++          )}
+ 
+           <Overlay open={viewTopic} backdrop={<OverlayBackdrop />}>
+             <OverlayCenter>
+@@ -267,7 +273,14 @@ export const RoomCard = as<'div', RoomCardProps>(
+             </Text>
+           </Button>
+         )}
+-        {typeof joinedRoomId !== 'string' && joinState.status !== AsyncStatus.Error && (
++        {typeof joinedRoomId !== 'string' && onPreview && (
++          <Button onClick={onPreview} variant="Secondary" fill="Soft" size="300">
++            <Text size="B300" truncate>
++              View
++            </Text>
++          </Button>
++        )}
++        {typeof joinedRoomId !== 'string' && !onPreview && joinState.status !== AsyncStatus.Error && (
+           <Button
+             onClick={join}
+             variant="Secondary"

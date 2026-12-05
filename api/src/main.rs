@@ -1,4 +1,4 @@
-//! spear-api: runs the backends for the Games page (games.rs), the soundboard (sounds.rs) and GIF
+//! spear-api: runs the backends for the Games page (games.rs, which also posts game server news in chat), the soundboard (sounds.rs) and GIF
 //! search (gifs.rs), the link-safety check (links.rs) the Bots page (bots.rs, steam.rs, web.rs) and Watch Together cleanup (watch.rs). Callers are identified by their Matrix access token (auth.rs).
 
 mod auth;
@@ -95,6 +95,7 @@ async fn main() {
     steam::spawn(app.bots.clone());
     watch::spawn(app.watch.clone());
     web::spawn(app.bots.clone());
+    games::spawn(app.clone());
 
     let addr: SocketAddr = env::var("SPEAR_API_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8080".into())

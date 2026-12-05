@@ -32,6 +32,8 @@ use tokio::sync::Mutex;
 use crate::{err, steam, web, ApiError, AppState};
 
 pub const MAX_PER_USER: usize = 10;
+/// State event on the Bots space; the web app hides spaces carrying it from the sidebar.
+const BOTS_SPACE_MARKER: &str = "io.spear.bots_space";
 const MAX_NAME_CHARS: usize = 40;
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -178,8 +180,19 @@ pub struct Bots {
     pub http: reqwest::Client,
     /// For links people type in (web page bot): public addresses only, see web.rs.
     pub web: reqwest::Client,
+    /// Room (address or id) where the bot says when a game server comes up or goes down:
+    /// SPEAR_GAMES_ROOM, default the general chat. None = off.
+    games_room: Option<String>,
     file: PathBuf,
     store: Mutex<Store>,
+}
+
+/// SPEAR_GAMES_ROOM: unset = the general chat, empty = off.
+fn games_room(setting: Option<String>, host: &str) -> Option<String> {
+    match setting {
+        None => Some(format!("#general:{host}")),
+        Some(s) => Some(s.trim().to_string()).filter(|s| !s.is_empty()),
+    }
 }
 
 impl Bots {
@@ -218,7 +231,18 @@ impl Bots {
             eprintln!("bots: SPEAR_STEAM_KEY not set; the Steam bot is off");
         }
         let http = reqwest::Client::builder().user_agent("Spear/1.0").timeout(Duration::from_secs(20)).build().expect("http client");
-        Arc::new(Self { matrix, steam_key, host, http, web: web::client(), file, store: Mutex::new(store) })
+        // A Bots space made before these rules gets the marker now and leaves the public room
+        // list (people reach shared bots from the Bots page). Doing it again is harmless.
+        if let (Some(bot), Some(space)) = (&matrix, &store.space_id) {
+            if let Err(e) = bot.put_state(space, BOTS_SPACE_MARKER, "", json!({})).await {
+                eprintln!("bots: couldn't mark the Bots space: {e}");
+            }
+            if let Err(e) = bot.call(reqwest::Method::PUT, &format!("/directory/list/room/{}", enc(space)), Some(json!({ "visibility": "private" }))).await {
+                eprintln!("bots: couldn't unlist the Bots space: {e}");
+            }
+        }
+        let games_room = games_room(std::env::var("SPEAR_GAMES_ROOM").ok(), &host);
+        Arc::new(Self { matrix, steam_key, host, http, web: web::client(), games_room, file, store: Mutex::new(store) })
     }
 
     async fn save(&self, store: &Store) -> Result<(), ApiError> {
@@ -237,8 +261,9 @@ impl Bots {
         self.store.lock().await.trackers.iter().filter(|t| t.kind == kind && !t.paused).cloned().collect()
     }
 
-    /// The Bots space (created by the bot the first time it's needed; public, so everyone is
-    /// auto-joined to it).
+    /// The Bots space (created by the bot the first time it's needed). Anyone may join it, but
+    /// it isn't in the public room list. It carries BOTS_SPACE_MARKER so the web app keeps it out of the
+    /// sidebar: its rooms are reached from the Bots page instead.
     async fn space(&self, store: &mut Store) -> Result<String, ApiError> {
         if let Some(id) = &store.space_id {
             return Ok(id.clone());
@@ -250,8 +275,10 @@ impl Bots {
                 "topic": "Trackers people set up on the Bots page. Shared ones show up here.",
                 "creation_content": { "type": "m.space" },
                 "preset": "public_chat",
-                "visibility": "public",
-                "power_level_content_override": { "users": { bot.user_id.clone(): 100 }, "events_default": 100, "invite": 100 }
+                // Not in the public room list: shared bots are reached from the Bots page.
+                "visibility": "private",
+                "power_level_content_override": { "users": { bot.user_id.clone(): 100 }, "events_default": 100, "invite": 100 },
+                "initial_state": [{ "type": BOTS_SPACE_MARKER, "state_key": "", "content": {} }]
             }))
             .await
             .map_err(|e| err(StatusCode::BAD_GATEWAY, &format!("couldn't create the Bots space: {e}")))?;
@@ -324,6 +351,38 @@ impl Bots {
         bot.message(&room, &text, &html, admins).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &format!("couldn't send the request: {e}")))
     }
 
+    /// Someone's display name, or the username part of their Matrix id.
+    pub async fn display_name(&self, user: &str) -> String {
+        let local = user.trim_start_matches('@').split(':').next().unwrap_or(user).to_string();
+        let Some(bot) = &self.matrix else { return local };
+        let profile = bot.call(reqwest::Method::GET, &format!("/profile/{}/displayname", enc(user)), None).await.unwrap_or(Value::Null);
+        let name: String = profile["displayname"].as_str().unwrap_or_default().chars().filter(|c| !c.is_control()).collect();
+        if name.trim().is_empty() {
+            local
+        } else {
+            name.trim().to_string()
+        }
+    }
+
+    /// Posts in the game announcements room (the general chat unless SPEAR_GAMES_ROOM says
+    /// otherwise). The bot joins it first: joining a room it's already in does nothing.
+    /// `notify`: a normal message (people get notified as for any chat message) rather than a
+    /// notice (never notifies).
+    pub async fn announce(&self, text: &str, html: &str, notify: bool) {
+        let (Some(bot), Some(room)) = (&self.matrix, &self.games_room) else { return };
+        let room_id = match bot.call(reqwest::Method::POST, &format!("/join/{}", enc(room)), Some(json!({}))).await {
+            Ok(v) => v["room_id"].as_str().unwrap_or(room).to_string(),
+            Err(e) => {
+                eprintln!("games: can't join {room} to post game server news: {e}");
+                return;
+            }
+        };
+        let sent = if notify { bot.message(&room_id, text, html, &[]).await } else { bot.notice(&room_id, text, html).await };
+        if let Err(e) = sent {
+            eprintln!("games: posting in {room} failed: {e}");
+        }
+    }
+
     pub async fn post(&self, room: &str, text: &str, html: &str) {
         if let Some(bot) = &self.matrix {
             if let Err(e) = bot.notice(room, text, html).await {
@@ -342,6 +401,7 @@ impl Bots {
             host: host.into(),
             http: reqwest::Client::new(),
             web: reqwest::Client::new(),
+            games_room: None,
             file: PathBuf::from("/nonexistent/bots.json"),
             store: Mutex::new(Store::default()),
         }
@@ -354,6 +414,15 @@ fn clean_name(name: &str) -> Result<String, ApiError> {
         return Err(err(StatusCode::BAD_REQUEST, &format!("give the bot a name of 1-{MAX_NAME_CHARS} characters")));
     }
     Ok(name)
+}
+
+/// A Steam bot is named after the person who adds it: "Kai's Steam" (display name, or the
+/// username part of their Matrix id), kept within the 40-character limit.
+fn steam_bot_name(display: Option<&str>, user: &str) -> String {
+    let local = user.trim_start_matches('@').split(':').next().unwrap_or(user);
+    let who: String = display.map(str::trim).filter(|d| !d.is_empty()).unwrap_or(local).chars().filter(|c| !c.is_control()).collect();
+    let who: String = who.chars().take(MAX_NAME_CHARS - "'s Steam".len()).collect();
+    format!("{}'s Steam", who.trim_end())
 }
 
 fn new_id() -> String {
@@ -415,7 +484,16 @@ pub async fn create(State(app): State<Arc<AppState>>, headers: HeaderMap, Json(r
     let user = app.auth.authorize(&headers).await?;
     let bots = &app.bots;
     let bot = bots.bot()?;
-    let name = clean_name(&req.name)?;
+    // Steam bots are named after whoever adds them and are always open to everyone; other bots
+    // take the name and privacy chosen on the Bots page.
+    let steam = req.kind == "steam";
+    let name = if steam {
+        let profile = bot.call(reqwest::Method::GET, &format!("/profile/{}/displayname", enc(&user)), None).await.unwrap_or(Value::Null);
+        steam_bot_name(profile["displayname"].as_str(), &user)
+    } else {
+        clean_name(&req.name)?
+    };
+    let visibility = if steam { Visibility::Shared } else { req.visibility };
     {
         let store = bots.store.lock().await;
         if store.trackers.iter().filter(|t| t.owner == user).count() >= MAX_PER_USER {
@@ -469,7 +547,7 @@ pub async fn create(State(app): State<Arc<AppState>>, headers: HeaderMap, Json(r
         kind: req.kind.clone(),
         owner: user,
         name: name.clone(),
-        visibility: req.visibility,
+        visibility,
         room_id: room_id.clone(),
         paused: false,
         created: now(),
@@ -509,6 +587,11 @@ pub async fn update(
         return Err(err(StatusCode::FORBIDDEN, "only the person who set up this tracker can change it"));
     }
     let room = store.trackers[idx].room_id.clone();
+    // Steam bots keep the name they were given and are shared; one made private before that rule
+    // can still be shared, but not renamed or made private again.
+    if store.trackers[idx].kind == "steam" && (req.name.is_some() || req.visibility == Some(Visibility::Private)) {
+        return Err(err(StatusCode::BAD_REQUEST, "Steam bots are named after you and open to everyone"));
+    }
 
     if let Some(name) = req.name {
         let name = clean_name(&name)?;
@@ -601,4 +684,25 @@ pub async fn steam_join(Query(q): Query<SteamJoin>) -> Response {
         return Redirect::to(&format!("steam://connect/{server}")).into_response();
     }
     (StatusCode::BAD_REQUEST, "not a valid Steam join link").into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn games_room_setting() {
+        assert_eq!(games_room(None, "chat.example").as_deref(), Some("#general:chat.example"));
+        assert_eq!(games_room(Some(" #games:chat.example ".into()), "chat.example").as_deref(), Some("#games:chat.example"));
+        assert_eq!(games_room(Some("".into()), "chat.example"), None);
+    }
+
+    #[test]
+    fn steam_bot_names() {
+        assert_eq!(steam_bot_name(Some("Kai"), "@kai:chat.example"), "Kai's Steam");
+        assert_eq!(steam_bot_name(Some("  "), "@kai:chat.example"), "kai's Steam");
+        assert_eq!(steam_bot_name(None, "@kai:chat.example"), "kai's Steam");
+        let long = steam_bot_name(Some(&"é".repeat(60)), "@x:y");
+        assert!(long.chars().count() <= MAX_NAME_CHARS && long.ends_with("'s Steam"));
+    }
 }

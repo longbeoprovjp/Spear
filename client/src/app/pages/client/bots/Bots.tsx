@@ -13,6 +13,10 @@ import { optionStyle, selectStyle } from '../gallery/Gallery';
 import { useMatrixClient } from '../../../hooks/useMatrixClient';
 import { useRoomNavigate } from '../../../hooks/useRoomNavigate';
 import { getMxIdLocalPart } from '../../../utils/matrix';
+import { UnreadBadge } from '../../../components/unread-badge';
+import { roomToUnreadAtom } from '../../../state/room/roomToUnread';
+import { useRoomUnread } from '../../../state/hooks/unread';
+
 import {
   BotKind,
   BotsOverview,
@@ -24,6 +28,13 @@ import {
   Tracker,
   updateTracker,
 } from '../../../plugins/spear/api';
+
+/** Unread count of a bot's room, shown next to its name (its room isn't in the sidebar). */
+function RoomUnread({ roomId }: { roomId: string }) {
+  const unread = useRoomUnread(roomId, roomToUnreadAtom);
+  if (!unread || unread.total === 0) return null;
+  return <UnreadBadge highlight={unread.highlight > 0} count={unread.total} />;
+}
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const KIND_LABEL: Record<string, string> = { steam: 'Steam', web: 'Web page' };
@@ -100,6 +111,7 @@ function SetupForm({ bot, onDone }: { bot: BotKind; onDone: (t: Tracker) => void
     evt.preventDefault();
     const form = evt.currentTarget;
     const field = (n: string) => (form.elements.namedItem(n) as HTMLInputElement | null)?.value.trim() ?? '';
+    const steam = bot.kind === 'steam';
     const name = field('botName');
     const kindConfig: Record<string, string> =
       bot.kind === 'web'
@@ -108,7 +120,13 @@ function SetupForm({ bot, onDone }: { bot: BotKind; onDone: (t: Tracker) => void
     setBusy(true);
     setError(undefined);
     try {
-      const t = await createTracker(mx, { kind: bot.kind, name, visibility, config: kindConfig });
+      // Steam bots: the server names them after you and makes them open to everyone.
+      const t = await createTracker(mx, {
+        kind: bot.kind,
+        name: steam ? '' : name,
+        visibility: steam ? 'shared' : visibility,
+        config: kindConfig,
+      });
       await mx.joinRoom(t.room_id).catch(() => undefined);
       onDone(t);
     } catch (e) {
@@ -120,19 +138,23 @@ function SetupForm({ bot, onDone }: { bot: BotKind; onDone: (t: Tracker) => void
 
   return (
     <Box as="form" onSubmit={submit} direction="Column" gap="300">
-      <Box direction="Column" gap="100">
-        <Text size="L400">Name your bot</Text>
-        <Input name="botName" size="400" radii="300" variant="SurfaceVariant" maxLength={40} placeholder={bot.kind === 'web' ? 'e.g. GPU restock' : "e.g. Kai's Steam"} required disabled={busy} />
-      </Box>
-      <Box direction="Column" gap="100">
-        <Text size="L400">Who can see it</Text>
-        <VisibilityPicker value={visibility} onChange={setVisibility} disabled={busy} />
-        <Text size="T200" priority="300">
-          {visibility === 'private'
-            ? 'A private room with just you and the bot. Nobody else can see or join it.'
-            : 'Listed here and in the Bots space; anyone on the server can join to see its alerts.'}
-        </Text>
-      </Box>
+      {bot.kind !== 'steam' && (
+        <>
+          <Box direction="Column" gap="100">
+            <Text size="L400">Name your bot</Text>
+            <Input name="botName" size="400" radii="300" variant="SurfaceVariant" maxLength={40} placeholder="e.g. GPU restock" required disabled={busy} />
+          </Box>
+          <Box direction="Column" gap="100">
+            <Text size="L400">Who can see it</Text>
+            <VisibilityPicker value={visibility} onChange={setVisibility} disabled={busy} />
+            <Text size="T200" priority="300">
+              {visibility === 'private'
+                ? 'A private room with just you and the bot. Nobody else can see or join it.'
+                : 'Listed on this page for everyone; anyone on the server can join to see its alerts.'}
+            </Text>
+          </Box>
+        </>
+      )}
       {bot.kind === 'steam' && (
         <Box direction="Column" gap="100">
           <Text size="L400">Steam profile to track</Text>
@@ -213,6 +235,7 @@ function MyTrackerRow({ t, onChanged }: { t: Tracker; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const steam = t.kind === 'steam';
   const [error, setError] = useState<string>();
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -241,9 +264,12 @@ function MyTrackerRow({ t, onChanged }: { t: Tracker; onChanged: () => void }) {
     <Box direction="Column" gap="200" style={{ padding: `${config.space.S300} 0` }}>
       <Box alignItems="Center" gap="300" wrap="Wrap">
         <Box grow="Yes" direction="Column" style={{ minWidth: '10rem' }}>
-          <Text size="T400" truncate>
-            <b>{t.name}</b>
-          </Text>
+          <Box alignItems="Center" gap="200">
+            <Text size="T400" truncate>
+              <b>{t.name}</b>
+            </Text>
+            <RoomUnread roomId={t.room_id} />
+          </Box>
           <Text size="T200" priority="300" truncate>
             {describe(t)}
             {' · '}
@@ -255,19 +281,25 @@ function MyTrackerRow({ t, onChanged }: { t: Tracker; onChanged: () => void }) {
           <Button size="300" radii="300" variant="Primary" disabled={busy} onClick={() => run(async () => { await openTrackerRoom(mx, t); navigateRoom(t.room_id); })}>
             <Text size="B300">Open</Text>
           </Button>
-          <Button size="300" radii="300" variant="Secondary" fill="Soft" disabled={busy} onClick={() => setRenaming((v) => !v)}>
-            <Text size="B300">Rename</Text>
-          </Button>
-          <Button
-            size="300"
-            radii="300"
-            variant="Secondary"
-            fill="Soft"
-            disabled={busy}
-            onClick={() => run(() => updateTracker(mx, t.id, { visibility: t.visibility === 'private' ? 'shared' : 'private' }))}
-          >
-            <Text size="B300">{t.visibility === 'private' ? 'Share' : 'Make private'}</Text>
-          </Button>
+          {/* Steam bots are named after their owner and open to everyone: no renaming, and only
+              Share for one made private before that rule. */}
+          {!steam && (
+            <Button size="300" radii="300" variant="Secondary" fill="Soft" disabled={busy} onClick={() => setRenaming((v) => !v)}>
+              <Text size="B300">Rename</Text>
+            </Button>
+          )}
+          {(!steam || t.visibility === 'private') && (
+            <Button
+              size="300"
+              radii="300"
+              variant="Secondary"
+              fill="Soft"
+              disabled={busy}
+              onClick={() => run(() => updateTracker(mx, t.id, { visibility: t.visibility === 'private' ? 'shared' : 'private' }))}
+            >
+              <Text size="B300">{t.visibility === 'private' ? 'Share' : 'Make private'}</Text>
+            </Button>
+          )}
           <Button size="300" radii="300" variant="Secondary" fill="Soft" disabled={busy} onClick={() => run(() => updateTracker(mx, t.id, { paused: !t.paused }))}>
             <Text size="B300">{t.paused ? 'Resume' : 'Pause'}</Text>
           </Button>
@@ -297,7 +329,7 @@ function MyTrackerRow({ t, onChanged }: { t: Tracker; onChanged: () => void }) {
           </Button>
         </Box>
       )}
-      {t.visibility === 'shared' && !busy && (
+      {t.visibility === 'shared' && !steam && !busy && (
         <Text size="T200" priority="300">
           Making it private removes everyone else from its room.
         </Text>
@@ -335,9 +367,12 @@ function SharedTrackerRow({ t }: { t: Tracker }) {
     <Box direction="Column" gap="100" style={{ padding: `${config.space.S300} 0` }}>
       <Box alignItems="Center" gap="300">
         <Box grow="Yes" direction="Column" style={{ minWidth: 0 }}>
-          <Text size="T400" truncate>
-            <b>{t.name}</b>
-          </Text>
+          <Box alignItems="Center" gap="200">
+            <Text size="T400" truncate>
+              <b>{t.name}</b>
+            </Text>
+            <RoomUnread roomId={t.room_id} />
+          </Box>
           <Text size="T200" priority="300" truncate>
             {describe(t)} · set up by {userName(mx, t.owner)}
             {t.paused ? ' · Paused' : ''}
@@ -358,7 +393,8 @@ function SharedTrackerRow({ t }: { t: Tracker }) {
 
 export function Bots() {
   const mx = useMatrixClient();
-  const { navigateRoom } = useRoomNavigate();
+  const { navigateRoom, navigateSpace } = useRoomNavigate();
+  const [openingSpace, setOpeningSpace] = useState(false);
   const mobile = useScreenSizeContext() === ScreenSize.Mobile;
   const [data, setData] = useState<BotsOverview>();
   const [error, setError] = useState<string>();
@@ -397,6 +433,33 @@ export function Bots() {
         <Text size="T300" priority="300">
           Bots aren&apos;t switched on for this server yet.
         </Text>
+      )}
+      {/* The Bots space (shared bots' rooms) isn't in the sidebar; this is the way in. Anyone can
+          join it, so join first if needed. */}
+      {data?.space_id && (
+        <Button
+          size="400"
+          radii="300"
+          variant="Secondary"
+          fill="Soft"
+          disabled={openingSpace}
+          before={openingSpace ? <Spinner size="100" /> : <Icon size="100" src={Icons.Space} />}
+          onClick={async () => {
+            const spaceId = data.space_id as string;
+            setOpeningSpace(true);
+            try {
+              if (mx.getRoom(spaceId)?.getMyMembership() !== 'join') await mx.joinRoom(spaceId);
+              navigateSpace(spaceId);
+            } catch (e) {
+              setError(errText(e));
+            } finally {
+              setOpeningSpace(false);
+            }
+          }}
+          style={{ justifyContent: 'flex-start' }}
+        >
+          <Text size="B400">Bots space</Text>
+        </Button>
       )}
       {data && chosen && (
         <Box direction="Column" gap="300">

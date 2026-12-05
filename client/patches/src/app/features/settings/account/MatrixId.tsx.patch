@@ -1,0 +1,31 @@
+diff --git a/src/app/features/settings/account/MatrixId.tsx b/src/app/features/settings/account/MatrixId.tsx
+index 0c06a75..71a41f8 100644
+--- a/src/app/features/settings/account/MatrixId.tsx
++++ b/src/app/features/settings/account/MatrixId.tsx
+@@ -5,6 +5,7 @@ import { SequenceCard } from '../../../components/sequence-card';
+ import { SequenceCardStyle } from '../styles.css';
+ import { SettingTile } from '../../../components/setting-tile';
+ import { copyToClipboard } from '../../../utils/dom';
++import { getMxIdLocalPart } from '../../../utils/matrix';
+ 
+ export function MatrixId() {
+   const mx = useMatrixClient();
+@@ -12,7 +13,7 @@ export function MatrixId() {
+ 
+   return (
+     <Box direction="Column" gap="100">
+-      <Text size="L400">Matrix ID</Text>
++      <Text size="L400">Username</Text>
+       <SequenceCard
+         className={SequenceCardStyle}
+         variant="SurfaceVariant"
+@@ -20,7 +21,8 @@ export function MatrixId() {
+         gap="400"
+       >
+         <SettingTile
+-          title={userId}
++          // Spear: just @name; Copy still copies the full ID other apps need.
++          title={`@${getMxIdLocalPart(userId) ?? userId}`}
+           after={
+             <Chip variant="Secondary" radii="Pill" onClick={() => copyToClipboard(userId)}>
+               <Text size="T200">Copy</Text>

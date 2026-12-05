@@ -1,5 +1,5 @@
 diff --git a/src/app/components/create-room/utils.ts b/src/app/components/create-room/utils.ts
-index f3e699a..2f60b91 100644
+index f3e699a..51198f1 100644
 --- a/src/app/components/create-room/utils.ts
 +++ b/src/app/components/create-room/utils.ts
 @@ -5,6 +5,7 @@ import {
@@ -19,7 +19,7 @@ index f3e699a..2f60b91 100644
  };
  export const createRoom = async (mx: MatrixClient, data: CreateRoomData): Promise<string> => {
    const initialState: ICreateRoomStateEvent[] = [];
-@@ -126,6 +129,10 @@ export const createRoom = async (mx: MatrixClient, data: CreateRoomData): Promis
+@@ -126,8 +129,22 @@ export const createRoom = async (mx: MatrixClient, data: CreateRoomData): Promis
      initialState.push(createRoomCallState());
    }
  
@@ -29,8 +29,20 @@ index f3e699a..2f60b91 100644
 +
    initialState.push(createRoomJoinRulesState(data.access, data.parent, data.knock));
  
++  // Spear: a public room without encryption can be read before joining (the preview in Explore
++  // Community). Encrypted ones stay members-only: non-members couldn't decrypt them anyway.
++  if (data.access === CreateRoomAccess.Public && !data.encryption && data.type !== RoomType.Space) {
++    initialState.push({
++      type: 'm.room.history_visibility',
++      state_key: '',
++      content: { history_visibility: 'world_readable' },
++    });
++  }
++
    const options: ICreateRoomOpts = {
-@@ -141,6 +148,9 @@ export const createRoom = async (mx: MatrixClient, data: CreateRoomData): Promis
+     room_version: data.version,
+     name: data.name,
+@@ -141,6 +158,9 @@ export const createRoom = async (mx: MatrixClient, data: CreateRoomData): Promis
      power_level_content_override:
        data.type === RoomType.Call ? createVoiceRoomPowerLevelsOverride() : undefined,
      initial_state: initialState,
