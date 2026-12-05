@@ -1,0 +1,26 @@
+diff --git a/src/app/pages/client/SidebarNav.tsx b/src/app/pages/client/SidebarNav.tsx
+index a2e1b68..eeaced0 100644
+--- a/src/app/pages/client/SidebarNav.tsx
++++ b/src/app/pages/client/SidebarNav.tsx
+@@ -16,6 +16,10 @@ import {
+   SettingsTab,
+   UnverifiedTab,
+   SearchTab,
++  GamesTab,
++  SoundboardTab,
++  GalleryTab,
++  BotsTab,
+ } from './sidebar';
+ import { CreateTab } from './sidebar/CreateTab';
+ 
+@@ -35,6 +39,10 @@ export function SidebarNav() {
+             <SidebarStackSeparator />
+             <SidebarStack>
+               <ExploreTab />
++              <GamesTab />
++              <SoundboardTab />
++              <GalleryTab />
++              <BotsTab />
+               <CreateTab />
+             </SidebarStack>
+           </Scroll>

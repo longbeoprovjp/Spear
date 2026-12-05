@@ -1,0 +1,37 @@
+diff --git a/src/app/pages/Router.tsx b/src/app/pages/Router.tsx
+index 4de4208..0e249ae 100644
+--- a/src/app/pages/Router.tsx
++++ b/src/app/pages/Router.tsx
+@@ -29,6 +29,10 @@ import {
+   _SEARCH_PATH,
+   _SERVER_PATH,
+   CREATE_PATH,
++  GAMES_PATH,
++  SOUNDBOARD_PATH,
++  GALLERY_PATH,
++  BOTS_PATH,
+ } from './paths';
+ import {
+   getAppPathFromHref,
+@@ -65,6 +69,10 @@ import { UserRoomProfileRenderer } from '../components/UserRoomProfileRenderer';
+ import { CreateRoomModalRenderer } from '../features/create-room';
+ import { HomeCreateRoom } from './client/home/CreateRoom';
+ import { Create } from './client/create';
++import { Games } from './client/games';
++import { Soundboard } from './client/soundboard';
++import { Gallery } from './client/gallery';
++import { Bots } from './client/bots';
+ import { CreateSpaceModalRenderer } from '../features/create-space';
+ import { SearchModalRenderer } from '../features/search';
+ import { getFallbackSession } from '../state/sessions';
+@@ -271,6 +279,10 @@ export const createRouter = (clientConfig: ClientConfig, screenSize: ScreenSize)
+           <Route path={_SERVER_PATH} element={<PublicRooms />} />
+         </Route>
+         <Route path={CREATE_PATH} element={<Create />} />
++        <Route path={GAMES_PATH} element={<Games />} />
++        <Route path={SOUNDBOARD_PATH} element={<Soundboard />} />
++        <Route path={GALLERY_PATH} element={<Gallery />} />
++        <Route path={BOTS_PATH} element={<Bots />} />
+         <Route
+           path={INBOX_PATH}
+           element={

@@ -1,0 +1,25 @@
+diff --git a/src/app/features/settings/about/About.tsx b/src/app/features/settings/about/About.tsx
+index d3dcde9..93ce1b7 100644
+--- a/src/app/features/settings/about/About.tsx
++++ b/src/app/features/settings/about/About.tsx
+@@ -39,16 +39,17 @@ export function About({ requestClose }: AboutProps) {
+                   <img
+                     style={{ width: toRem(60), height: toRem(60) }}
+                     src={CinnySVG}
+-                    alt="Cinny logo"
++                    alt="Spear logo"
+                   />
+                 </Box>
+                 <Box direction="Column" gap="300">
+                   <Box direction="Column" gap="100">
+                     <Box gap="100" alignItems="End">
+-                      <Text size="H3">Cinny</Text>
++                      <Text size="H3">Spear</Text>
+                       <Text size="T200">v4.12.8</Text>
+                     </Box>
+-                    <Text>Yet another matrix client.</Text>
++                    {/* Spear: rebranded fork; Cinny is AGPL-3.0, keep this credit. */}
++                    <Text>Based on Cinny, the Matrix client by Ajay Bura and contributors.</Text>
+                   </Box>
+ 
+                   <Box gap="200" wrap="Wrap">

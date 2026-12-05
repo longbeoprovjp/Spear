@@ -34,6 +34,11 @@ impl Auth {
         Self { matrix_addr, host, admins, sessions: Mutex::new(HashMap::new()) }
     }
 
+    /// The Matrix ids in SPEAR_ADMINS.
+    pub fn admins(&self) -> &[String] {
+        &self.admins
+    }
+
     pub fn is_admin(&self, user: &str) -> bool {
         self.admins.iter().any(|a| a == user)
     }

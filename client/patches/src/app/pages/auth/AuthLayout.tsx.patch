@@ -1,0 +1,15 @@
+diff --git a/src/app/pages/auth/AuthLayout.tsx b/src/app/pages/auth/AuthLayout.tsx
+index 3943f42..844590a 100644
+--- a/src/app/pages/auth/AuthLayout.tsx
++++ b/src/app/pages/auth/AuthLayout.tsx
+@@ -134,8 +134,8 @@ export function AuthLayout() {
+         <Box direction="Column" className={css.AuthCard}>
+           <Header className={css.AuthHeader} size="600" variant="Surface">
+             <Box grow="Yes" direction="Row" gap="300" alignItems="Center">
+-              <img className={css.AuthLogo} src={CinnySVG} alt="Cinny Logo" />
+-              <Text size="H3">Cinny</Text>
++              <img className={css.AuthLogo} src={CinnySVG} alt="Spear logo" />
++              <Text size="H3">Spear</Text>
+             </Box>
+           </Header>
+           <Box className={css.AuthCardContent} direction="Column">

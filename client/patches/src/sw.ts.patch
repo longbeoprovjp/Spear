@@ -1,0 +1,157 @@
+diff --git a/src/sw.ts b/src/sw.ts
+index 69293b1..f140199 100644
+--- a/src/sw.ts
++++ b/src/sw.ts
+@@ -62,7 +62,9 @@ function requestSession(client: Client): Promise<SessionInfo | undefined> {
+ 
+ async function requestSessionWithTimeout(
+   clientId: string,
+-  timeoutMs = 3000
++  // Spear: 3 s was too short while the page is busy starting up (crypto init, first sync);
++  // media then went out without the token and showed "Failed to load image".
++  timeoutMs = 10000
+ ): Promise<SessionInfo | undefined> {
+   const client = await self.clients.get(clientId);
+   if (!client) return undefined;
+@@ -131,6 +133,49 @@ function fetchConfig(token: string): RequestInit {
+   };
+ }
+ 
++// Spear: animated avatars. continuwuity's thumbnails are always a still image, but they carry
++// the original file's Content-Type. When that says image/gif, fetch the original instead so
++// GIF avatars (user, room, space) animate. Originals over ANIMATED_MAX stay as the still.
++const ANIMATED_MAX = 8 * 1024 * 1024;
++
++async function fetchMedia(url: string, token: string): Promise<Response> {
++  const res = await fetch(url, fetchConfig(token));
++  const { pathname } = new URL(url);
++  if (!res.ok || !pathname.includes('/media/thumbnail/')) return res;
++  if (res.headers.get('Content-Type')?.split(';')[0].trim() !== 'image/gif') return res;
++
++  try {
++    const original = await fetch(
++      new URL(pathname.replace('/media/thumbnail/', '/media/download/'), url).href,
++      fetchConfig(token)
++    );
++    // Downloads come chunked (no Content-Length), so read up to the cap and give up past it.
++    const reader = original.ok ? original.body?.getReader() : undefined;
++    if (reader) {
++      const chunks: Uint8Array[] = [];
++      let total = 0;
++      for (;;) {
++        // eslint-disable-next-line no-await-in-loop
++        const { done, value } = await reader.read();
++        if (done) {
++          return new Response(new Blob(chunks, { type: 'image/gif' }), {
++            headers: { 'Content-Type': 'image/gif', 'Cache-Control': 'private, max-age=86400' },
++          });
++        }
++        total += value.byteLength;
++        if (total > ANIMATED_MAX) {
++          reader.cancel();
++          break;
++        }
++        chunks.push(value);
++      }
++    }
++  } catch {
++    // fall back to the still thumbnail
++  }
++  return res;
++}
++
+ self.addEventListener('fetch', (event: FetchEvent) => {
+   const { url, method } = event.request;
+ 
+@@ -142,7 +187,7 @@ self.addEventListener('fetch', (event: FetchEvent) => {
+   const session = sessions.get(clientId);
+   if (session) {
+     if (validMediaRequest(url, session.baseUrl)) {
+-      event.respondWith(fetch(url, fetchConfig(session.accessToken)));
++      event.respondWith(fetchMedia(url, session.accessToken));
+     }
+     return;
+   }
+@@ -150,9 +195,81 @@ self.addEventListener('fetch', (event: FetchEvent) => {
+   event.respondWith(
+     requestSessionWithTimeout(clientId).then((s) => {
+       if (s && validMediaRequest(url, s.baseUrl)) {
+-        return fetch(url, fetchConfig(s.accessToken));
++        return fetchMedia(url, s.accessToken);
+       }
+       return fetch(event.request);
+     })
+   );
+ });
++
++// Spear: Web Push (see src/app/plugins/spear/push.ts). Sygnal sends the notification fields as
++// JSON; in encrypted rooms the message text isn't available, so we say who wrote where.
++type PushData = {
++  room_id?: string;
++  room_name?: string;
++  sender_display_name?: string;
++  type?: string;
++  membership?: string;
++  content?: { msgtype?: string; body?: string; info?: { mimetype?: string } };
++};
++
++function describe(d: PushData): { title: string; body: string } {
++  const who = d.sender_display_name || 'Someone';
++  const where = d.room_name || who;
++  const dm = !d.room_name || d.room_name === who;
++  const c = d.content ?? {};
++  let what = 'New message';
++  if (d.type === 'm.room.member' && d.membership === 'invite') what = 'invited you';
++  else if (d.type === 'm.room.message') {
++    if (c.msgtype === 'm.image') what = c.info?.mimetype === 'image/gif' ? 'sent a GIF' : 'sent a picture';
++    else if (c.msgtype === 'm.video') what = 'sent a video';
++    else if (c.msgtype === 'm.file') what = 'sent a file';
++    else if (c.msgtype === 'm.audio') what = 'sent a voice message';
++    else if (typeof c.body === 'string') what = c.body;
++  } else if (d.type === 'm.sticker') what = 'sent a sticker';
++  return { title: where, body: dm ? what : `${who}: ${what}` };
++}
++
++self.addEventListener('push', (event: PushEvent) => {
++  let data: PushData = {};
++  try {
++    data = (event.data?.json() as PushData) ?? {};
++  } catch {
++    // not JSON: show a generic notification
++  }
++  const { title, body } = describe(data);
++  const tag = data.room_id ?? 'spear';
++  event.waitUntil(
++    (async () => {
++      await self.registration.showNotification(title, {
++        body,
++        tag,
++        icon: '/public/android/android-chrome-192x192.png',
++        badge: '/public/android/android-chrome-96x96.png',
++        data: { room_id: data.room_id },
++      });
++      // Someone is looking at Spear right now: the app shows its own popup, so clear this one.
++      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
++      if (windows.some((w) => (w as WindowClient).focused && (w as WindowClient).visibilityState === 'visible')) {
++        (await self.registration.getNotifications({ tag })).forEach((n) => n.close());
++      }
++    })()
++  );
++});
++
++self.addEventListener('notificationclick', (event: NotificationEvent) => {
++  event.notification.close();
++  const roomId: string | undefined = event.notification.data?.room_id;
++  event.waitUntil(
++    (async () => {
++      const windows = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) as WindowClient[];
++      const win = windows[0];
++      if (win) {
++        await win.focus();
++        if (roomId) win.postMessage({ type: 'spear.openRoom', roomId });
++        return;
++      }
++      await self.clients.openWindow(roomId ? `/?spear_room=${encodeURIComponent(roomId)}` : '/');
++    })()
++  );
++});

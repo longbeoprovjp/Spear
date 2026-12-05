@@ -1,0 +1,13 @@
+diff --git a/src/app/components/create-room/types.ts b/src/app/components/create-room/types.ts
+index 8b54587..462626f 100644
+--- a/src/app/components/create-room/types.ts
++++ b/src/app/components/create-room/types.ts
+@@ -1,6 +1,8 @@
+ export enum CreateRoomType {
+   TextRoom = 'text',
+   VoiceRoom = 'voice',
++  // Spear: a voice room with a shared video/music player (plugins/spear/watch.ts).
++  WatchRoom = 'watch',
+ }
+ 
+ export enum CreateRoomAccess {

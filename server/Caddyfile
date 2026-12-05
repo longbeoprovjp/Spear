@@ -248,6 +248,20 @@
 
 	# Everything else: Cinny web client (chat UI + Element Call voice/video rooms)
 	handle {
+		# Compress text, JS, JSON and wasm (the main JS goes from ~3.8 MB to ~1 MB).
+		# Caddy skips images and video by default.
+		encode zstd gzip
+
+		# Built files carry a content hash in their name (index-CG5Z3SwU.js), so a new build
+		# always gets new names and browsers can keep these forever. Only successful
+		# responses: a cached 404 would stick. index.html, sw.js and config.json are not
+		# matched and stay revalidated on every visit.
+		@hashed path /assets/* /public/element-call/assets/*
+		header @hashed {
+			match status 2xx
+			Cache-Control "public, max-age=31536000, immutable"
+		}
+
 		reverse_proxy 127.0.0.1:8090
 	}
 }

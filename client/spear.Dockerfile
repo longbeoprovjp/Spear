@@ -1,22 +1,32 @@
-# Spear web client: our Element Call fork built from ../element-call, embedded into our
-# Cinny fork. Build context is the repo root (see server/docker-compose.yml).
+# Spear web client: our Element Call fork embedded into our Cinny fork. Both are rebuilt from their
+# pinned upstream commit plus our files and patches (scripts/fork.sh). Build context is the repo root.
+
+FROM alpine:3.22 AS sources
+RUN apk add --no-cache git
+WORKDIR /spear
+COPY scripts/fork.sh scripts/
+COPY element-call element-call
+COPY client client
+RUN sh scripts/fork.sh prepare element-call /src/element-call \
+  && sh scripts/fork.sh prepare client /src/client \
+  && rm -rf /src/*/.git
 
 ## Element Call (embedded package)
 FROM node:24.13.1-alpine AS element-call
 WORKDIR /src
 RUN corepack enable
-COPY element-call/package.json element-call/pnpm-lock.yaml element-call/pnpm-workspace.yaml ./
+COPY --from=sources /src/element-call/package.json /src/element-call/pnpm-lock.yaml /src/element-call/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --ignore-pnpmfile
-COPY element-call/ ./
+COPY --from=sources /src/element-call/ ./
 ENV NODE_OPTIONS=--max-old-space-size=6144
 RUN pnpm run build:embedded
 
 ## Cinny
 FROM node:24.13.1-alpine AS cinny
 WORKDIR /src
-COPY client/.npmrc client/package.json client/package-lock.json ./
+COPY --from=sources /src/client/.npmrc /src/client/package.json /src/client/package-lock.json ./
 RUN npm ci
-COPY client/ ./
+COPY --from=sources /src/client/ ./
 # Swap the npm-published Element Call for ours; Cinny's vite config copies this dist/ into
 # public/element-call.
 RUN rm -rf node_modules/@element-hq/element-call-embedded/dist

@@ -1,0 +1,19 @@
+diff --git a/src/app/pages/client/WelcomePage.tsx b/src/app/pages/client/WelcomePage.tsx
+index 6a25392..1e2354e 100644
+--- a/src/app/pages/client/WelcomePage.tsx
++++ b/src/app/pages/client/WelcomePage.tsx
+@@ -14,11 +14,11 @@ export function WelcomePage() {
+       >
+         <PageHeroSection>
+           <PageHero
+-            icon={<img width="70" height="70" src={CinnySVG} alt="Cinny Logo" />}
+-            title="Welcome to Cinny"
++            icon={<img width="70" height="70" src={CinnySVG} alt="Spear logo" />}
++            title="Welcome to Spear"
+             subTitle={
+               <span>
+-                Yet another matrix client.{' '}
++                Based on Cinny{' '}
+                 <a
+                   href="https://github.com/cinnyapp/cinny/releases"
+                   target="_blank"

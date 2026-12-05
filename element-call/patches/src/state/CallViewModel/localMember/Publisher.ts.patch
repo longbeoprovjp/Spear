@@ -1,0 +1,35 @@
+diff --git a/src/state/CallViewModel/localMember/Publisher.ts b/src/state/CallViewModel/localMember/Publisher.ts
+index 0d5f263..453267d 100644
+--- a/src/state/CallViewModel/localMember/Publisher.ts
++++ b/src/state/CallViewModel/localMember/Publisher.ts
+@@ -33,6 +33,14 @@ import { getUrlParams } from "../../../UrlParams.ts";
+ import { observeTrackReference$ } from "../../observeTrackReference";
+ import { type Connection } from "../remoteMembers/Connection.ts";
+ import { ObservableScope } from "../../ObservableScope.ts";
++import {
++  attachSoundboardRoom,
++  detachSoundboardRoom,
++} from "../../../livekit/spearSoundboard";
++import {
++  attachStreamWatcher,
++  detachStreamWatcher,
++} from "../../../livekit/spearStreamStats";
+ 
+ /**
+  * A wrapper for a Connection object.
+@@ -82,9 +90,15 @@ export class Publisher {
+       ParticipantEvent.LocalTrackPublished,
+       this.onLocalTrackPublished.bind(this),
+     );
++    // Spear: let the soundboard publish clips into this call.
++    attachSoundboardRoom(room);
++    // Spear: tell the host when a screen share is showing (stream stats switch).
++    attachStreamWatcher(room);
+   }
+ 
+   public async destroy(): Promise<void> {
++    detachSoundboardRoom(this.connection.livekitRoom);
++    detachStreamWatcher(this.connection.livekitRoom);
+     this.scope.end();
+     this.logger.info("Scope ended -> unset handler");
+     this.muteStates.audio.unsetHandler();

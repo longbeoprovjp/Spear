@@ -1,0 +1,16 @@
+diff --git a/src/widget.ts b/src/widget.ts
+index 462fc6e..7cc906c 100644
+--- a/src/widget.ts
++++ b/src/widget.ts
+@@ -103,6 +103,11 @@ export const initializeWidget = (
+         ElementWidgetActions.JoinCall,
+         ElementWidgetActions.HangupCall,
+         ElementWidgetActions.DeviceMute,
++        // Spear: soundboard clips sent by the host (see livekit/spearSoundboard.ts)
++        "io.spear.play_sound",
++        "io.spear.stop_sounds",
++        // Spear: stream stats switch (see livekit/spearStreamStats.ts)
++        "io.spear.stream_stats",
+       ].forEach((action) => {
+         api.on(`action:${action}`, (ev: CustomEvent<IWidgetApiRequest>) => {
+           ev.preventDefault();

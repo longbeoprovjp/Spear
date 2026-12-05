@@ -1,4 +1,4 @@
-// Spear: Gallery page. Every picture, GIF, video and web link sent in the channels you're in (DMs left
+// Spear: Gallery page (layout: SpearSidePage, filters in the dark left column). Every picture, GIF, video and web link sent in the channels you're in (DMs left
 // out), newest first, with filters for type, sender and channel. History is read and decrypted
 // in the browser (see plugins/spear/gallery.ts), a page per channel at a time.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,15 +16,12 @@ import {
   Overlay,
   OverlayBackdrop,
   OverlayCenter,
-  Scroll,
   Spinner,
   Text,
-  toRem,
 } from 'folds';
 import FocusTrap from 'focus-trap-react';
 import { useAtomValue } from 'jotai';
-import { Page } from '../../../components/page';
-import { ScreenSize, useScreenSizeContext } from '../../../hooks/useScreenSize';
+import { SpearSidePage } from '../SpearSidePage';
 import { useMatrixClient } from '../../../hooks/useMatrixClient';
 import { useMediaAuthentication } from '../../../hooks/useMediaAuthentication';
 import { useRoomNavigate } from '../../../hooks/useRoomNavigate';
@@ -57,7 +54,7 @@ const KIND_LABELS: Record<KindFilter, string> = {
 const INITIAL_TARGET = 40;
 const MAX_INITIAL_ROUNDS = 4;
 
-const selectStyle: React.CSSProperties = {
+export const selectStyle: React.CSSProperties = {
   padding: `${config.space.S100} ${config.space.S200}`,
   borderRadius: config.radii.R300,
   background: color.SurfaceVariant.Container,
@@ -69,7 +66,7 @@ const selectStyle: React.CSSProperties = {
 
 // Spear: the open dropdown list is drawn by the browser; give its rows the theme colours too, or the
 // names come out light-on-light (only the selected one showing).
-const optionStyle: React.CSSProperties = {
+export const optionStyle: React.CSSProperties = {
   background: color.SurfaceVariant.Container,
   color: color.SurfaceVariant.OnContainer,
 };
@@ -361,7 +358,6 @@ export function Gallery() {
   );
   const bot = serverBot(mx);
   const { navigateRoom } = useRoomNavigate();
-  const mobile = useScreenSizeContext() === ScreenSize.Mobile;
 
   const [items, setItems] = useState<GalleryItem[]>([]);
   // Per channel: the token for its next older page, or null once its start is reached.
@@ -479,18 +475,10 @@ export function Gallery() {
 
   const filters = (
     <Box direction="Column" gap="400">
-      <Box direction="Column" gap="200">
-        <Box alignItems="Center" gap="200">
-          <Icon size="400" src={Icons.Photo} />
-          <Text as="h1" size="H3">
-            Gallery
-          </Text>
-        </Box>
-        <Text size="T300" priority="300">
-          Pictures, GIFs, videos and links from the channels you&apos;re in. Direct messages
-          aren&apos;t included.
-        </Text>
-      </Box>
+      <Text size="T300" priority="300">
+        Pictures, GIFs, videos and links from the channels you&apos;re in. Direct messages
+        aren&apos;t included.
+      </Text>
       <Box direction="Column" gap="100" role="group" aria-label="Show">
         {(Object.keys(KIND_LABELS) as KindFilter[]).map((k) => (
           <Button
@@ -606,44 +594,9 @@ export function Gallery() {
     </Box>
   );
 
-  const pad = config.space.S400;
   return (
-    <Page>
-      {/* Filters in a column on the left, the media filling the rest of the width; both scroll
-          up and down. On phones the filters sit above the media instead. */}
-      {mobile ? (
-        <Box grow="Yes">
-          <Scroll hideTrack visibility="Hover">
-            <Box direction="Column" gap="500" style={{ padding: pad, paddingBottom: toRem(100) }}>
-              {filters}
-              {content}
-            </Box>
-          </Scroll>
-        </Box>
-      ) : (
-        <Box grow="Yes" style={{ minHeight: 0 }}>
-          <Box
-            shrink="No"
-            style={{
-              width: toRem(240),
-              borderRight: `${config.borderWidth.B300} solid ${color.Background.ContainerLine}`,
-            }}
-          >
-            <Scroll hideTrack visibility="Hover">
-              <Box direction="Column" style={{ padding: pad }}>
-                {filters}
-              </Box>
-            </Scroll>
-          </Box>
-          <Box grow="Yes" style={{ minWidth: 0 }}>
-            <Scroll hideTrack visibility="Hover">
-              <Box direction="Column" style={{ padding: pad, paddingBottom: toRem(100) }}>
-                {content}
-              </Box>
-            </Scroll>
-          </Box>
-        </Box>
-      )}
+    <SpearSidePage icon={Icons.Photo} title="Gallery" side={filters}>
+      {content}
       {open && (
         <Viewer
           item={open}
@@ -657,6 +610,6 @@ export function Gallery() {
           }}
         />
       )}
-    </Page>
+    </SpearSidePage>
   );
 }

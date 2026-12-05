@@ -1,0 +1,13 @@
+diff --git a/src/app/pages/auth/login/TokenLogin.tsx b/src/app/pages/auth/login/TokenLogin.tsx
+index 761d5dc..e39210d 100644
+--- a/src/app/pages/auth/login/TokenLogin.tsx
++++ b/src/app/pages/auth/login/TokenLogin.tsx
+@@ -57,7 +57,7 @@ export function TokenLogin({ token }: TokenLoginProps) {
+     startLogin(baseUrl, {
+       type: 'm.login.token',
+       token,
+-      initial_device_display_name: 'Cinny Web',
++      initial_device_display_name: 'Spear Web',
+     });
+   }, [baseUrl, token, startLogin]);
+ 

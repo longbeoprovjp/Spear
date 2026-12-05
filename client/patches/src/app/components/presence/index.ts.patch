@@ -1,0 +1,7 @@
+diff --git a/src/app/components/presence/index.ts b/src/app/components/presence/index.ts
+index 88fcdf7..e4421ed 100644
+--- a/src/app/components/presence/index.ts
++++ b/src/app/components/presence/index.ts
+@@ -1 +1,2 @@
+ export * from './Presence';
++export * from './MemberPresence';

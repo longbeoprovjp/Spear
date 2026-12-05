@@ -1,0 +1,64 @@
+{
+  "settings": [
+    {
+      "env": "SPEAR_VALHEIM_PASSWORD",
+      "ask": "Join password (5+ characters, not part of the server name)",
+      "secret": true,
+      "min_length": 5
+    }
+  ],
+  "id": "valheim",
+  "name": "Valheim",
+  "description": "Viking survival and building, up to 10 players. Everyone needs Valheim on Steam. The first start downloads the server (about 1 GB, a few minutes).",
+  "about": "Co-op exploration and survival for 1 to 10 players, set in a randomly generated afterlife inspired by Viking culture. Fight, build and conquer your way to a saga worthy of Odin.",
+  "link": "https://store.steampowered.com/app/892970/Valheim/",
+  "developer": "Iron Gate AB",
+  "publisher": "Coffee Stain Publishing",
+  "released": "Sep 9, 2026",
+  "genres": [
+    "Action",
+    "Adventure",
+    "Indie",
+    "RPG"
+  ],
+  "image": "ghcr.io/community-valheim-tools/valheim-server:1.4.1",
+  "ports": [
+    {
+      "port": 2456,
+      "proto": "udp"
+    },
+    {
+      "port": 2457,
+      "proto": "udp"
+    }
+  ],
+  "env": {
+    "SERVER_NAME": "Spear",
+    "WORLD_NAME": "Spear",
+    "SERVER_PASS": "$SPEAR_VALHEIM_PASSWORD",
+    "SERVER_PUBLIC": "false",
+    "UPDATE_IF_IDLE": "false",
+    "TZ": "UTC"
+  },
+  "volume": "/config",
+  "extra_volumes": [
+    "/opt/valheim"
+  ],
+  "memory_mb": 6144,
+  "requires": {
+    "env": "SPEAR_VALHEIM_PASSWORD",
+    "min_length": 5,
+    "message": "No Valheim password is set. An admin runs: server/add-game.sh valheim"
+  },
+  "join": "Valheim → Join Game → Add server → {host}:2456. Password: {$SPEAR_VALHEIM_PASSWORD}",
+  "copy": [
+    {
+      "label": "Copy address",
+      "value": "{host}:2456"
+    },
+    {
+      "label": "Copy password",
+      "value": "{$SPEAR_VALHEIM_PASSWORD}"
+    }
+  ]
+}

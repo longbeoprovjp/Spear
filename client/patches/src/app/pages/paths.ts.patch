@@ -1,0 +1,17 @@
+diff --git a/src/app/pages/paths.ts b/src/app/pages/paths.ts
+index 9cf4bfb..863304c 100644
+--- a/src/app/pages/paths.ts
++++ b/src/app/pages/paths.ts
+@@ -76,6 +76,12 @@ export const EXPLORE_SERVER_PATH = `/explore/${_SERVER_PATH}`;
+ 
+ export const CREATE_PATH = '/create';
+ 
++// Spear
++export const GAMES_PATH = '/games/';
++export const SOUNDBOARD_PATH = '/soundboard/';
++export const GALLERY_PATH = '/gallery/';
++export const BOTS_PATH = '/bots/';
++
+ export const _NOTIFICATIONS_PATH = 'notifications/';
+ export const _INVITES_PATH = 'invites/';
+ export const INBOX_PATH = '/inbox/';

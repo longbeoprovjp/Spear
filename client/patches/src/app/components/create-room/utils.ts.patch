@@ -1,0 +1,42 @@
+diff --git a/src/app/components/create-room/utils.ts b/src/app/components/create-room/utils.ts
+index f3e699a..2f60b91 100644
+--- a/src/app/components/create-room/utils.ts
++++ b/src/app/components/create-room/utils.ts
+@@ -5,6 +5,7 @@ import {
+   MatrixClient,
+   RestrictedAllowType,
+   Room,
++  Visibility,
+ } from 'matrix-js-sdk';
+ import { RoomJoinRulesEventContent } from 'matrix-js-sdk/lib/types';
+ import { RoomType, StateEvent } from '../../../types/matrix/room';
+@@ -110,6 +111,8 @@ export type CreateRoomData = {
+   knock: boolean;
+   allowFederation: boolean;
+   additionalCreators?: string[];
++  /** Spear: mark the (voice) room as a Watch Together room. */
++  watch?: boolean;
+ };
+ export const createRoom = async (mx: MatrixClient, data: CreateRoomData): Promise<string> => {
+   const initialState: ICreateRoomStateEvent[] = [];
+@@ -126,6 +129,10 @@ export const createRoom = async (mx: MatrixClient, data: CreateRoomData): Promis
+     initialState.push(createRoomCallState());
+   }
+ 
++  if (data.watch) {
++    initialState.push({ type: 'io.spear.watch_room', state_key: '', content: { v: 1 } });
++  }
++
+   initialState.push(createRoomJoinRulesState(data.access, data.parent, data.knock));
+ 
+   const options: ICreateRoomOpts = {
+@@ -141,6 +148,9 @@ export const createRoom = async (mx: MatrixClient, data: CreateRoomData): Promis
+     power_level_content_override:
+       data.type === RoomType.Call ? createVoiceRoomPowerLevelsOverride() : undefined,
+     initial_state: initialState,
++    // Spear: a Public room or space should be findable, not just joinable. Upstream Cinny
++    // leaves it out of the room directory until "Publish to Directory" is toggled by hand.
++    visibility: data.access === CreateRoomAccess.Public ? Visibility.Public : Visibility.Private,
+   };
+ 
+   if (data.type === RoomType.Space) {

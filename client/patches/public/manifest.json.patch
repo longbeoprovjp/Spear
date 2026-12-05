@@ -1,0 +1,13 @@
+diff --git a/public/manifest.json b/public/manifest.json
+index acdcd00..5f0e698 100644
+--- a/public/manifest.json
++++ b/public/manifest.json
+@@ -1,6 +1,6 @@
+ {
+-  "name": "Cinny",
+-  "short_name": "Cinny",
++  "name": "Spear",
++  "short_name": "Spear",
+   "description": "Yet another matrix client",
+   "dir": "auto",
+   "lang": "en-US",

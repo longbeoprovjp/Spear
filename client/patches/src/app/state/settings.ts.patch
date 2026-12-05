@@ -1,0 +1,34 @@
+diff --git a/src/app/state/settings.ts b/src/app/state/settings.ts
+index 9fbad4f..8eb29ad 100644
+--- a/src/app/state/settings.ts
++++ b/src/app/state/settings.ts
+@@ -8,6 +8,9 @@ export type DateFormat =
+   | 'YYYY/MM/DD'
+   | 'YYYY-MM-DD'
+   | '';
++// Spear: in-app message popups and notification sound choice.
++export type SpearPopupPosition = 'off' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
++export type SpearSound = 'chime' | 'pop' | 'classic';
+ export type MessageSpacing = '0' | '100' | '200' | '300' | '400' | '500';
+ export enum MessageLayout {
+   Modern = 0,
+@@ -42,6 +45,9 @@ export interface Settings {
+ 
+   showNotifications: boolean;
+   isNotificationSounds: boolean;
++  spearPopupPosition: SpearPopupPosition;
++  spearPopupPreview: boolean;
++  spearSound: SpearSound;
+ 
+   hour24Clock: boolean;
+   dateFormatString: string;
+@@ -76,6 +82,9 @@ const defaultSettings: Settings = {
+ 
+   showNotifications: true,
+   isNotificationSounds: true,
++  spearPopupPosition: 'bottom-left',
++  spearPopupPreview: true,
++  spearSound: 'chime',
+ 
+   hour24Clock: false,
+   dateFormatString: 'D MMM YYYY',

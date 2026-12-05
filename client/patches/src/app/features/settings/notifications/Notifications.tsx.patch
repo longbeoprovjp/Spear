@@ -1,0 +1,21 @@
+diff --git a/src/app/features/settings/notifications/Notifications.tsx b/src/app/features/settings/notifications/Notifications.tsx
+index 095a9bb..d35ba9f 100644
+--- a/src/app/features/settings/notifications/Notifications.tsx
++++ b/src/app/features/settings/notifications/Notifications.tsx
+@@ -2,6 +2,7 @@ import React from 'react';
+ import { Box, Text, IconButton, Icon, Icons, Scroll } from 'folds';
+ import { Page, PageContent, PageHeader } from '../../../components/page';
+ import { SystemNotification } from './SystemNotification';
++import { SpearPopupSettings } from './SpearPopupSettings';
+ import { AllMessagesNotifications } from './AllMessages';
+ import { SpecialMessagesNotifications } from './SpecialMessages';
+ import { KeywordMessagesNotifications } from './KeywordMessages';
+@@ -34,6 +35,8 @@ export function Notifications({ requestClose }: NotificationsProps) {
+           <PageContent>
+             <Box direction="Column" gap="700">
+               <SystemNotification />
++              {/* Spear: in-app popups and sound choice */}
++              <SpearPopupSettings />
+               <AllMessagesNotifications />
+               <SpecialMessagesNotifications />
+               <KeywordMessagesNotifications />

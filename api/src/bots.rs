@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
-use crate::{err, steam, ApiError, AppState};
+use crate::{err, steam, web, ApiError, AppState};
 
 pub const MAX_PER_USER: usize = 10;
 const MAX_NAME_CHARS: usize = 40;
@@ -52,12 +52,16 @@ pub struct Tracker {
     pub paused: bool,
     pub created: u64,
     /// Kind-specific settings. steam: { "steam_id", "persona" }.
+    /// web: { "url", "keyword", "when": "appears"|"disappears", "present" }.
     pub config: Value,
 }
 
 #[derive(Serialize, Deserialize, Default)]
 struct Store {
     space_id: Option<String>,
+    /// Private room where requests from the Games page go (admins only).
+    #[serde(default)]
+    requests_room: Option<String>,
     trackers: Vec<Tracker>,
 }
 
@@ -129,6 +133,17 @@ impl Matrix {
         self.call(reqwest::Method::PUT, &format!("/rooms/{}/send/m.room.message/spear{txn}", enc(room)), Some(body)).await.map(|_| ())
     }
 
+    /// A normal message (not a notice: Matrix's default rules never notify for notices) that
+    /// mentions `mentions`, so it shows up in their notifications.
+    pub async fn message(&self, room: &str, text: &str, html: &str, mentions: &[String]) -> Result<(), String> {
+        let txn = self.txn.fetch_add(1, Ordering::Relaxed);
+        let body = json!({
+            "msgtype": "m.text", "body": text, "format": "org.matrix.custom.html", "formatted_body": html,
+            "m.mentions": { "user_ids": mentions }
+        });
+        self.call(reqwest::Method::PUT, &format!("/rooms/{}/send/m.room.message/spear{txn}", enc(room)), Some(body)).await.map(|_| ())
+    }
+
     async fn invite(&self, room: &str, user: &str) -> Result<(), String> {
         self.call(reqwest::Method::POST, &format!("/rooms/{}/invite", enc(room)), Some(json!({ "user_id": user }))).await.map(|_| ())
     }
@@ -161,6 +176,8 @@ pub struct Bots {
     pub steam_key: Option<String>,
     pub host: String,
     pub http: reqwest::Client,
+    /// For links people type in (web page bot): public addresses only, see web.rs.
+    pub web: reqwest::Client,
     file: PathBuf,
     store: Mutex<Store>,
 }
@@ -201,7 +218,7 @@ impl Bots {
             eprintln!("bots: SPEAR_STEAM_KEY not set; the Steam bot is off");
         }
         let http = reqwest::Client::builder().user_agent("Spear/1.0").timeout(Duration::from_secs(20)).build().expect("http client");
-        Arc::new(Self { matrix, steam_key, host, http, file, store: Mutex::new(store) })
+        Arc::new(Self { matrix, steam_key, host, http, web: web::client(), file, store: Mutex::new(store) })
     }
 
     async fn save(&self, store: &Store) -> Result<(), ApiError> {
@@ -254,6 +271,59 @@ impl Bots {
         Ok(())
     }
 
+    /// Changes one setting of a tracker and saves it (the workers use this to remember state).
+    pub async fn set_config(&self, id: &str, key: &str, value: Value) {
+        let mut store = self.store.lock().await;
+        let Some(t) = store.trackers.iter_mut().find(|t| t.id == id) else { return };
+        t.config[key] = value;
+        if let Err(e) = self.save(&store).await {
+            eprintln!("bots: {}", e.1 .0["error"]);
+        }
+    }
+
+    /// Posts a game request from the Games page to the admins' "Game requests" room, creating it
+    /// the first time. The admins are invited on every request (harmless if they're already in),
+    /// so someone added to SPEAR_ADMINS later gets the room too.
+    pub async fn game_request(&self, admins: &[String], from: &str, name: &str, url: &str) -> Result<(), ApiError> {
+        let bot = self.bot()?;
+        let room = {
+            let mut store = self.store.lock().await;
+            match store.requests_room.clone() {
+                Some(r) => r,
+                None => {
+                    let r = bot
+                        .create_room(json!({
+                            "name": "Game requests",
+                            "topic": "Games people asked for on the Games page.",
+                            "preset": "private_chat",
+                            "invite": admins,
+                            "power_level_content_override": { "users": { bot.user_id.clone(): 100 }, "invite": 100, "state_default": 100 }
+                        }))
+                        .await
+                        .map_err(|e| err(StatusCode::BAD_GATEWAY, &format!("couldn't create the requests room: {e}")))?;
+                    store.requests_room = Some(r.clone());
+                    self.save(&store).await?;
+                    r
+                }
+            }
+        };
+        for a in admins {
+            let _ = bot.invite(&room, a).await;
+        }
+        let link = |id: &str| format!("<a href=\"https://matrix.to/#/{}\">{}</a>", escape_html(id), escape_html(id));
+        let pills: Vec<String> = admins.iter().map(|a| link(a)).collect();
+        let text = format!("🎮 Game request from {from}: {name} {url} ({})", admins.join(", "));
+        let html = format!(
+            "🎮 <b>Game request</b> from {}: <b>{}</b> · <a href=\"{}\">{}</a><br>{}",
+            link(from),
+            escape_html(name),
+            escape_html(url),
+            escape_html(url),
+            pills.join(" ")
+        );
+        bot.message(&room, &text, &html, admins).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &format!("couldn't send the request: {e}")))
+    }
+
     pub async fn post(&self, room: &str, text: &str, html: &str) {
         if let Some(bot) = &self.matrix {
             if let Err(e) = bot.notice(room, text, html).await {
@@ -271,6 +341,7 @@ impl Bots {
             steam_key: None,
             host: host.into(),
             http: reqwest::Client::new(),
+            web: reqwest::Client::new(),
             file: PathBuf::from("/nonexistent/bots.json"),
             store: Mutex::new(Store::default()),
         }
@@ -298,6 +369,12 @@ fn catalog(bots: &Bots) -> Value {
             "name": "Steam",
             "description": "Posts when someone starts or stops a Steam game, and a Join link when they open a lobby (in games that use Steam lobbies).",
             "available": bots.matrix.is_some() && bots.steam_key.is_some(),
+        },
+        {
+            "kind": "web",
+            "name": "Web page watcher",
+            "description": "Checks a web page every 15 minutes and posts when a word or phrase shows up or goes away, like \"in stock\" or \"sold out\".",
+            "available": bots.matrix.is_some(),
         }
     ])
 }
@@ -359,6 +436,7 @@ pub async fn create(State(app): State<Arc<AppState>>, headers: HeaderMap, Json(r
             );
             (json!({ "steam_id": player.steam_id, "persona": player.persona }), topic, intro)
         }
+        "web" => web::setup(bots, &req.config).await?,
         _ => return Err(err(StatusCode::BAD_REQUEST, "unknown bot")),
     };
 

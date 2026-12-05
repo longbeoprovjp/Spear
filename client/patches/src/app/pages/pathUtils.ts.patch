@@ -1,0 +1,26 @@
+diff --git a/src/app/pages/pathUtils.ts b/src/app/pages/pathUtils.ts
+index 817d21d..e93010f 100644
+--- a/src/app/pages/pathUtils.ts
++++ b/src/app/pages/pathUtils.ts
+@@ -1,6 +1,10 @@
+ import { generatePath, Path } from 'react-router-dom';
+ import {
+   DIRECT_CREATE_PATH,
++  GAMES_PATH,
++  SOUNDBOARD_PATH,
++  GALLERY_PATH,
++  BOTS_PATH,
+   DIRECT_PATH,
+   DIRECT_ROOM_PATH,
+   EXPLORE_FEATURED_PATH,
+@@ -154,6 +158,10 @@ export const getExploreServerPath = (server: string): string => {
+ };
+ 
+ export const getCreatePath = (): string => CREATE_PATH;
++export const getGamesPath = (): string => GAMES_PATH;
++export const getSoundboardPath = (): string => SOUNDBOARD_PATH;
++export const getGalleryPath = (): string => GALLERY_PATH;
++export const getBotsPath = (): string => BOTS_PATH;
+ 
+ export const getInboxPath = (): string => INBOX_PATH;
+ export const getInboxNotificationsPath = (): string => INBOX_NOTIFICATIONS_PATH;

@@ -1,0 +1,13 @@
+diff --git a/src/app/features/settings/notifications/SystemNotification.tsx b/src/app/features/settings/notifications/SystemNotification.tsx
+index e0df06d..71bb42b 100644
+--- a/src/app/features/settings/notifications/SystemNotification.tsx
++++ b/src/app/features/settings/notifications/SystemNotification.tsx
+@@ -27,7 +27,7 @@ function EmailNotification() {
+             device_display_name: email,
+             lang: 'en',
+             data: {
+-              brand: 'Cinny',
++              brand: 'Spear',
+             },
+             append: true,
+           });

@@ -1,0 +1,17 @@
+diff --git a/src/livekit/options.ts b/src/livekit/options.ts
+index 1d4cad7..eb9a1c0 100644
+--- a/src/livekit/options.ts
++++ b/src/livekit/options.ts
+@@ -32,8 +32,10 @@ const defaultLiveKitPublishOptions: TrackPublishDefaults = {
+ } as const;
+ 
+ export const defaultLiveKitOptions: RoomOptions = {
+-  // automatically manage subscribed video quality
+-  adaptiveStream: true,
++  // automatically manage subscribed video quality.
++  // Spear: count real screen pixels. LiveKit's default treats a pixel ratio of 2 (a 4K laptop
++  // at 200% scaling) as 1, so even full screen it asked for the 1080p layer instead of 1440p.
++  adaptiveStream: { pixelDensity: "screen" },
+ 
+   // optimize publishing bandwidth and CPU for published tracks
+   dynacast: true,

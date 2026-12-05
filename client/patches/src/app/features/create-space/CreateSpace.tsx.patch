@@ -1,0 +1,14 @@
+diff --git a/src/app/features/create-space/CreateSpace.tsx b/src/app/features/create-space/CreateSpace.tsx
+index b0c12f5..0bd0033 100644
+--- a/src/app/features/create-space/CreateSpace.tsx
++++ b/src/app/features/create-space/CreateSpace.tsx
+@@ -66,7 +66,8 @@ export function CreateSpaceForm({ defaultAccess, space, onCreate }: CreateSpaceF
+   const allowRestricted = space && restrictedSupported(selectedRoomVersion);
+ 
+   const [access, setAccess] = useState(
+-    defaultAccess ?? (allowRestricted ? CreateRoomAccess.Restricted : CreateRoomAccess.Private)
++    // Spear: new rooms and spaces default to Public (everyone gets auto-joined).
++    defaultAccess ?? CreateRoomAccess.Public
+   );
+ 
+   const allowAdditionalCreators = creatorsSupported(selectedRoomVersion);

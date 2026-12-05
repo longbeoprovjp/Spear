@@ -1,6 +1,6 @@
 # Running it day to day
 
-[← README](../README.md) · [Features](features.md) · [Architecture](architecture.md) · [Repository map](repository-map.md) · [Setting up a server](setup.md) · [Configuration reference](configuration.md) · [Running it day to day](operations.md) · [Security model](security.md) · [Troubleshooting](troubleshooting.md) · [Developing](development.md)
+[← README](../README.md) · [Features](features.md) · [Architecture](architecture.md) · [Repository map](repository-map.md) · [Setting up a server](setup.md) · [Configuration reference](configuration.md) · [Running it day to day](operations.md) · [Security model](security.md) · [Troubleshooting](troubleshooting.md) · [Adding a game](games.md) · [Developing](development.md)
 
 ## Deploying an update
 
@@ -96,10 +96,11 @@ header. Treat the bot token (and the ntfy topic name) like a password.
 
 ## Game servers
 
-Members start and stop games on the **Games** page. Each runs as a container named `spear-game-<id>` with its
-world in a Docker volume of the same name. To add a game, add an entry to [`games.json`](../server/games.json) (image,
-ports, environment, memory limit, join instructions) and run `docker compose up -d api`. spear-api only ever runs
-what this file lists. Game ports must be forwarded (relay argument or router) to be reachable from outside.
+Members start and stop games on the **Games** page; none are set up at first. Add one from a template with
+`server/add-game.sh <name>` (Minecraft, Valheim and Terraria are included), or write your own: see
+[Adding a game](games.md). Each runs as a container named `spear-game-<id>` with its world in a Docker volume of
+the same name. spear-api only ever runs what [`games.json`](../server/games.json) lists. Game ports must be
+forwarded (relay argument or router) to be reachable from outside.
 
 ## Bots
 
@@ -109,6 +110,10 @@ The Bots page needs a bot account and, for the Steam bot, a Steam Web API key:
 2. Put its access token in `SPEAR_STEAMBOT_TOKEN` and the Steam key in `SPEAR_STEAM_KEY`, then
    `docker compose up -d api`. The log should show `bots: signed in as @steambot:…`.
 3. The **Bots** space is created the first time someone opens the Bots page.
+
+The web page watcher needs only the bot account. It reads a page's text without running its scripts, so pages that
+load their content with JavaScript, need a login, or block bots won't work; the bot says so in its first message when
+the page has almost no text. It refuses links to private and local addresses (this machine, the LAN, Tailscale).
 
 Tracked Steam profiles need **My profile** and **Game details** set to Public in Steam's privacy settings. Lobby
 links appear only in games that use Steam's own lobby system; in-game room codes can't be detected.

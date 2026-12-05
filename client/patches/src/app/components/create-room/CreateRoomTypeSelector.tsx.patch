@@ -1,0 +1,37 @@
+diff --git a/src/app/components/create-room/CreateRoomTypeSelector.tsx b/src/app/components/create-room/CreateRoomTypeSelector.tsx
+index b1f69c3..4c5f7a9 100644
+--- a/src/app/components/create-room/CreateRoomTypeSelector.tsx
++++ b/src/app/components/create-room/CreateRoomTypeSelector.tsx
+@@ -70,6 +70,32 @@ export function CreateRoomTypeSelector({
+           </Box>
+         </SettingTile>
+       </SequenceCard>
++      {/* Spear: Watch Together rooms */}
++      <SequenceCard
++        style={{ padding: config.space.S300 }}
++        variant={value === CreateRoomType.WatchRoom ? 'Primary' : 'SurfaceVariant'}
++        direction="Column"
++        gap="100"
++        as="button"
++        type="button"
++        aria-pressed={value === CreateRoomType.WatchRoom}
++        onClick={() => onSelect(CreateRoomType.WatchRoom)}
++        disabled={disabled}
++      >
++        <SettingTile
++          before={<Icon size="400" src={getIcon(CreateRoomType.WatchRoom)} />}
++          after={value === CreateRoomType.WatchRoom && <Icon src={Icons.Check} />}
++        >
++          <Box gap="200" alignItems="Baseline">
++            <Text size="H6" style={{ flexShrink: 0 }}>
++              Watch Together
++            </Text>
++            <Text size="T300" priority="300" truncate>
++              - Videos and music in sync, with voice.
++            </Text>
++          </Box>
++        </SettingTile>
++      </SequenceCard>
+     </Box>
+   );
+ }

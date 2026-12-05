@@ -1,0 +1,108 @@
+diff --git a/src/app/features/create-room/CreateRoom.tsx b/src/app/features/create-room/CreateRoom.tsx
+index 94799f6..0162042 100644
+--- a/src/app/features/create-room/CreateRoom.tsx
++++ b/src/app/features/create-room/CreateRoom.tsx
+@@ -44,7 +44,7 @@ import { CreateRoomTypeSelector } from '../../components/create-room/CreateRoomT
+ import { getRoomIconSrc } from '../../utils/room';
+ 
+ const getCreateRoomAccessToIcon = (access: CreateRoomAccess, type?: CreateRoomType) => {
+-  const isVoiceRoom = type === CreateRoomType.VoiceRoom;
++  const isVoiceRoom = type === CreateRoomType.VoiceRoom || type === CreateRoomType.WatchRoom;
+ 
+   let joinRule: JoinRule = JoinRule.Public;
+   if (access === CreateRoomAccess.Restricted) joinRule = JoinRule.Restricted;
+@@ -55,6 +55,7 @@ const getCreateRoomAccessToIcon = (access: CreateRoomAccess, type?: CreateRoomTy
+ 
+ const getCreateRoomTypeToIcon = (type: CreateRoomType) => {
+   if (type === CreateRoomType.VoiceRoom) return Icons.VolumeHigh;
++  if (type === CreateRoomType.WatchRoom) return Icons.Play;
+   return Icons.Hash;
+ };
+ 
+@@ -85,13 +86,15 @@ export function CreateRoomForm({
+ 
+   const [type, setType] = useState(defaultType ?? CreateRoomType.TextRoom);
+   const [access, setAccess] = useState(
+-    defaultAccess ?? (allowRestricted ? CreateRoomAccess.Restricted : CreateRoomAccess.Private)
++    // Spear: new rooms and spaces default to Public (everyone gets auto-joined).
++    defaultAccess ?? CreateRoomAccess.Public
+   );
+   const allowAdditionalCreators = creatorsSupported(selectedRoomVersion);
+   const { additionalCreators, addAdditionalCreator, removeAdditionalCreator } =
+     useAdditionalCreators();
+   const [federation, setFederation] = useState(true);
+-  const [encryption, setEncryption] = useState(false);
++  // Spear: end-to-end encryption is on by default, public channels included.
++  const [encryption, setEncryption] = useState(true);
+   const [knock, setKnock] = useState(false);
+   const [advance, setAdvance] = useState(false);
+ 
+@@ -137,7 +140,7 @@ export function CreateRoomForm({
+     }
+ 
+     let roomType: RoomType | undefined;
+-    if (type === CreateRoomType.VoiceRoom) roomType = RoomType.Call;
++    if (type === CreateRoomType.VoiceRoom || type === CreateRoomType.WatchRoom) roomType = RoomType.Call;
+ 
+     create({
+       version: selectedRoomVersion,
+@@ -147,10 +150,11 @@ export function CreateRoomForm({
+       name: roomName,
+       topic: roomTopic || undefined,
+       aliasLocalPart: publicRoom ? aliasLocalPart : undefined,
+-      encryption: publicRoom ? false : encryption,
++      encryption,
+       knock: roomKnock,
+       allowFederation: federation,
+       additionalCreators: allowAdditionalCreators ? additionalCreators : undefined,
++      watch: type === CreateRoomType.WatchRoom,
+     }).then((roomId) => {
+       if (alive()) {
+         onCreate?.(roomId);
+@@ -236,27 +240,27 @@ export function CreateRoomForm({
+             />
+           </SequenceCard>
+         )}
++        {/* Spear: offered for public channels too (upstream hides it and never encrypts them). */}
++        <SequenceCard
++          style={{ padding: config.space.S300 }}
++          variant="SurfaceVariant"
++          direction="Column"
++          gap="500"
++        >
++          <SettingTile
++            title="End-to-End Encryption"
++            description={
++              encryption
++                ? "Messages and calls can only be read by members. People who join later can't read messages sent before they joined. Can't be turned off after the room is created."
++                : 'Not encrypted: the server can read messages and calls, and people who join later can read the whole history.'
++            }
++            after={
++              <Switch variant="Primary" value={encryption} onChange={setEncryption} disabled={disabled} />
++            }
++          />
++        </SequenceCard>
+         {access !== CreateRoomAccess.Public && (
+           <>
+-            <SequenceCard
+-              style={{ padding: config.space.S300 }}
+-              variant="SurfaceVariant"
+-              direction="Column"
+-              gap="500"
+-            >
+-              <SettingTile
+-                title="End-to-End Encryption"
+-                description="Once this feature is enabled, it can't be disabled after the room is created."
+-                after={
+-                  <Switch
+-                    variant="Primary"
+-                    value={encryption}
+-                    onChange={setEncryption}
+-                    disabled={disabled}
+-                  />
+-                }
+-              />
+-            </SequenceCard>
+             {advance && (allowKnock || allowKnockRestricted) && (
+               <SequenceCard
+                 style={{ padding: config.space.S300 }}

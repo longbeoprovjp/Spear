@@ -1,0 +1,38 @@
+diff --git a/src/app/components/member-tile/MemberTile.tsx b/src/app/components/member-tile/MemberTile.tsx
+index d36d46c..8fe233e 100644
+--- a/src/app/components/member-tile/MemberTile.tsx
++++ b/src/app/components/member-tile/MemberTile.tsx
+@@ -4,6 +4,7 @@ import { MatrixClient, Room, RoomMember } from 'matrix-js-sdk';
+ import { getMemberDisplayName } from '../../utils/room';
+ import { getMxIdLocalPart } from '../../utils/matrix';
+ import { UserAvatar } from '../user-avatar';
++import { MemberPresence } from '../presence';
+ import * as css from './style.css';
+ 
+ const getName = (room: Room, member: RoomMember) =>
+@@ -28,14 +29,17 @@ export const MemberTile = as<'button', MemberTileProps>(
+ 
+     return (
+       <AsMemberTile className={css.MemberTile} {...props} ref={ref}>
+-        <Avatar size="300" radii="400">
+-          <UserAvatar
+-            userId={member.userId}
+-            src={avatarUrl ?? undefined}
+-            alt={name}
+-            renderFallback={() => <Icon size="300" src={Icons.User} filled />}
+-          />
+-        </Avatar>
++        {/* Spear: presence dot (green online, yellow away, grey offline) */}
++        <MemberPresence userId={member.userId}>
++          <Avatar size="300" radii="400">
++            <UserAvatar
++              userId={member.userId}
++              src={avatarUrl ?? undefined}
++              alt={name}
++              renderFallback={() => <Icon size="300" src={Icons.User} filled />}
++            />
++          </Avatar>
++        </MemberPresence>
+         <Box grow="Yes" as="span" direction="Column">
+           <Text as="span" size="T300" truncate>
+             <b>{name}</b>

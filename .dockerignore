@@ -4,3 +4,4 @@
 **/.git
 api/target
 server/.env
+.forks

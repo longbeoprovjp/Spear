@@ -1,0 +1,58 @@
+diff --git a/src/app/features/room/RoomInput.tsx b/src/app/features/room/RoomInput.tsx
+index 4667542..c300e59 100644
+--- a/src/app/features/room/RoomInput.tsx
++++ b/src/app/features/room/RoomInput.tsx
+@@ -55,6 +55,7 @@ import {
+   getMentions,
+ } from '../../components/editor';
+ import { EmojiBoard, EmojiBoardTab } from '../../components/emoji-board';
++import { GifPicker } from './GifPicker';
+ import { UseStateProvider } from '../../components/UseStateProvider';
+ import {
+   TUploadContent,
+@@ -217,6 +218,8 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
+     const handlePaste = useFilePasteHandler(handleFiles);
+     const dropZoneVisible = useFileDropZone(fileDropContainerRef, handleFiles);
+     const [hideStickerBtn, setHideStickerBtn] = useState(document.body.clientWidth < 500);
++    // Spear: GIF picker anchor
++    const [gifAnchor, setGifAnchor] = useState<DOMRect>();
+ 
+     const isComposing = useComposingCheck();
+ 
+@@ -602,6 +605,36 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
+               >
+                 <Icon src={toolbar ? Icons.AlphabetUnderline : Icons.Alphabet} />
+               </IconButton>
++              {/* Spear: GIF search + saved GIFs */}
++              <PopOut
++                offset={16}
++                position="Top"
++                align="End"
++                anchor={gifAnchor}
++                content={
++                  <GifPicker
++                    imagePackRooms={imagePackRooms}
++                    onGifFile={(file) => handleFiles([file])}
++                    onSavedSelect={handleStickerSelect}
++                    requestClose={() => setGifAnchor(undefined)}
++                  />
++                }
++              >
++                <IconButton
++                  variant="SurfaceVariant"
++                  size="300"
++                  radii="300"
++                  aria-pressed={!!gifAnchor}
++                  title="GIFs"
++                  onClick={(evt: React.MouseEvent<HTMLButtonElement>) =>
++                    setGifAnchor(gifAnchor ? undefined : evt.currentTarget.getBoundingClientRect())
++                  }
++                >
++                  <Text size="B300" style={{ fontWeight: 700, fontSize: '0.7rem' }}>
++                    GIF
++                  </Text>
++                </IconButton>
++              </PopOut>
+               <UseStateProvider initial={undefined}>
+                 {(emojiBoardTab: EmojiBoardTab | undefined, setEmojiBoardTab) => (
+                   <PopOut

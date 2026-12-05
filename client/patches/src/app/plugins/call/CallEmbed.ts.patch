@@ -1,0 +1,16 @@
+diff --git a/src/app/plugins/call/CallEmbed.ts b/src/app/plugins/call/CallEmbed.ts
+index 8d03bc8..04cc158 100644
+--- a/src/app/plugins/call/CallEmbed.ts
++++ b/src/app/plugins/call/CallEmbed.ts
+@@ -139,7 +139,10 @@ export class CallEmbed {
+     iframe.title = 'Call Embed';
+     iframe.sandbox =
+       'allow-forms allow-scripts allow-same-origin allow-popups allow-modals allow-downloads';
+-    iframe.allow = 'microphone; camera; display-capture; autoplay; clipboard-write;';
++    // Spear: + fullscreen, so the full-screen button on a screen share works (the browser refused
++    // requestFullscreen() inside the call frame without it).
++    iframe.allow = 'microphone; camera; display-capture; autoplay; clipboard-write; fullscreen;';
++    iframe.allowFullscreen = true;
+     iframe.src = url;
+ 
+     iframe.style.width = '100%';

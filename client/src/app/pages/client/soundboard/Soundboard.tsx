@@ -1,16 +1,22 @@
 // Spear: Soundboard page. Anyone on the server can upload clips (2 min, 5 MB max) that
 // everyone can play into voice calls from the call bar. Uploaders can delete their own;
-// admins (SPEAR_ADMINS) can delete any.
+// admins (SPEAR_ADMINS) can delete any. Layout (SpearSidePage): the upload form in the dark
+// left column, every sound as a square tile with a play button in the middle.
 import React, { ChangeEventHandler, useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Button, config, Icon, IconButton, Icons, Input, Scroll, Spinner, Text } from 'folds';
 import {
-  Page,
-  PageContent,
-  PageContentCenter,
-  PageHero,
-  PageHeroSection,
-} from '../../../components/page';
-import { SequenceCard } from '../../../components/sequence-card';
+  Box,
+  Button,
+  color,
+  config,
+  Icon,
+  IconButton,
+  Icons,
+  Input,
+  Spinner,
+  Text,
+  toRem,
+} from 'folds';
+import { SpearSidePage } from '../SpearSidePage';
 import { useMatrixClient } from '../../../hooks/useMatrixClient';
 import { getMxIdLocalPart } from '../../../utils/matrix';
 import {
@@ -26,12 +32,11 @@ import {
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-function UploadCard({ maxBytes, onUploaded }: { maxBytes: number; onUploaded: () => void }) {
+function UploadForm({ maxBytes, onUploaded }: { maxBytes: number; onUploaded: () => void }) {
   const mx = useMatrixClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File>();
   const [name, setName] = useState('');
-  const [emoji, setEmoji] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -41,7 +46,11 @@ function UploadCard({ maxBytes, onUploaded }: { maxBytes: number; onUploaded: ()
     setFile(undefined);
     if (!f) return;
     if (f.size > maxBytes) {
-      setError(`That file is ${(f.size / 1024 / 1024).toFixed(1)} MB; the limit is ${Math.round(maxBytes / 1024 / 1024)} MB.`);
+      setError(
+        `That file is ${(f.size / 1024 / 1024).toFixed(1)} MB; the limit is ${Math.round(
+          maxBytes / 1024 / 1024
+        )} MB.`
+      );
       return;
     }
     try {
@@ -62,10 +71,10 @@ function UploadCard({ maxBytes, onUploaded }: { maxBytes: number; onUploaded: ()
     if (!file || !name.trim()) return;
     setBusy(true);
     try {
-      await uploadSound(mx, file, name.trim(), emoji.trim());
+      // Sounds no longer have emojis (the field stays in the API, empty).
+      await uploadSound(mx, file, name.trim(), '');
       setFile(undefined);
       setName('');
-      setEmoji('');
       if (fileRef.current) fileRef.current.value = '';
       setError(undefined);
       onUploaded();
@@ -77,55 +86,74 @@ function UploadCard({ maxBytes, onUploaded }: { maxBytes: number; onUploaded: ()
   };
 
   return (
-    <SequenceCard variant="SurfaceVariant" direction="Column" gap="300" style={{ padding: config.space.S400 }}>
-      <Text size="H5">Add a sound</Text>
-      <input ref={fileRef} type="file" accept="audio/*" onChange={pick} />
-      <Box gap="200">
-        <Box shrink="No" style={{ width: '5rem' }}>
-          <Input
-            size="300"
-            variant="Background"
-            placeholder="😂"
-            value={emoji}
-            maxLength={8}
-            onChange={(e) => setEmoji(e.currentTarget.value)}
-          />
-        </Box>
-        <Box grow="Yes">
-          <Input
-            size="300"
-            variant="Background"
-            placeholder="Name"
-            value={name}
-            maxLength={32}
-            onChange={(e) => setName(e.currentTarget.value)}
-          />
-        </Box>
-        <Button
-          size="300"
-          radii="300"
-          variant="Primary"
-          disabled={!file || !name.trim() || busy}
-          onClick={upload}
-          before={busy ? <Spinner size="50" /> : <Icon size="100" src={Icons.Plus} />}
-        >
-          <Text size="B300">Upload</Text>
-        </Button>
-      </Box>
+    <Box direction="Column" gap="300">
+      <Text size="L400">Add a sound</Text>
+      {/* The real file input is hidden; the button opens it and shows the chosen file's name. */}
+      <input
+        ref={fileRef}
+        type="file"
+        accept="audio/*"
+        onChange={pick}
+        style={{ display: 'none' }}
+      />
+      <Button
+        size="400"
+        radii="300"
+        variant="Secondary"
+        fill="Soft"
+        onClick={() => fileRef.current?.click()}
+        disabled={busy}
+        before={<Icon size="100" src={Icons.VolumeHigh} />}
+        style={{ justifyContent: 'flex-start', minWidth: 0 }}
+      >
+        <Text size="B400" truncate>
+          {file ? file.name : 'Choose a file'}
+        </Text>
+      </Button>
+      <Input
+        size="400"
+        radii="300"
+        variant="SurfaceVariant"
+        placeholder="Name"
+        aria-label="Name"
+        value={name}
+        maxLength={32}
+        onChange={(e) => setName(e.currentTarget.value)}
+      />
+      <Button
+        size="400"
+        radii="300"
+        variant="Primary"
+        disabled={!file || !name.trim() || busy}
+        onClick={upload}
+        before={
+          busy ? (
+            <Spinner size="100" variant="Primary" fill="Solid" />
+          ) : (
+            <Icon size="100" src={Icons.Plus} />
+          )
+        }
+      >
+        <Text size="B400">Upload</Text>
+      </Button>
       {error && (
-        <Text size="T200" style={{ color: 'var(--tc-critical-normal, #c33)' }}>
+        <Text size="T200" style={{ color: color.Critical.Main }}>
           {error}
         </Text>
       )}
       <Text size="T200" priority="300">
-        Up to 2 minutes and {Math.round(maxBytes / 1024 / 1024)} MB (MP3, OGG or M4A; WAV files are too big for
-        long clips). Everyone on the server can play it in calls.
+        Up to 2 minutes and {Math.round(maxBytes / 1024 / 1024)} MB (MP3, OGG or M4A).
       </Text>
-    </SequenceCard>
+    </Box>
   );
 }
 
-function SoundRow({
+const noHover = typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches;
+
+/** The clip playing right now (one at a time), so starting another stops it. */
+let current: { audio: HTMLAudioElement; stop: () => void } | undefined;
+
+function SoundTile({
   sound,
   canDelete,
   onDeleted,
@@ -135,17 +163,47 @@ function SoundRow({
   onDeleted: () => void;
 }) {
   const mx = useMatrixClient();
+  const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const mine = useRef<HTMLAudioElement>();
+  // The tile shows just the name and play button; delete appears on hover or keyboard focus
+  // (always on touch screens, which can't hover).
+  const [hovered, setHovered] = useState(false);
+  const showDelete = canDelete && (hovered || noHover);
 
-  const preview = async () => {
+  // Leaving the page (or the sound being deleted) stops this tile's clip, never another tile's.
+  useEffect(
+    () => () => {
+      if (current && current.audio === mine.current) current.stop();
+    },
+    []
+  );
+
+  const toggle = async () => {
+    if (playing) {
+      current?.stop();
+      return;
+    }
+    current?.stop();
+    setError(undefined);
     try {
       const buf = await getSoundBytes(mx, sound.id);
       const url = URL.createObjectURL(new Blob([buf], { type: sound.mime }));
       const audio = new Audio(url);
-      audio.onended = () => URL.revokeObjectURL(url);
+      const stop = () => {
+        audio.pause();
+        URL.revokeObjectURL(url);
+        setPlaying(false);
+        if (current?.audio === audio) current = undefined;
+      };
+      audio.onended = stop;
+      mine.current = audio;
+      current = { audio, stop };
+      setPlaying(true);
       await audio.play();
     } catch (e) {
+      setPlaying(false);
       setError(errText(e));
     }
   };
@@ -163,25 +221,89 @@ function SoundRow({
   };
 
   return (
-    <Box alignItems="Center" gap="300" style={{ padding: `${config.space.S200} 0` }}>
-      <IconButton size="300" radii="300" variant="Secondary" fill="Soft" onClick={preview} title="Preview">
-        <Icon size="100" src={Icons.Play} filled />
-      </IconButton>
-      <Box grow="Yes" direction="Column">
-        <Text size="T300" truncate>
-          {sound.emoji ? `${sound.emoji} ` : ''}
-          {sound.name}
-        </Text>
-        <Text size="T200" priority="300" truncate>
-          by {getMxIdLocalPart(sound.uploader) ?? sound.uploader} · {Math.ceil(sound.size / 1024)} KB
-          {error ? ` · ${error}` : ''}
-        </Text>
-      </Box>
-      {canDelete && (
-        <IconButton size="300" radii="300" variant="Critical" fill="None" onClick={remove} disabled={busy} title="Delete">
+    // Name and uploader fill the space above; the play button sits at the bottom, so it's at the
+    // same height in every tile however long the name is.
+    <Box
+      direction="Column"
+      alignItems="Center"
+      gap="200"
+      style={{
+        position: 'relative',
+        aspectRatio: '1 / 1',
+        minWidth: 0,
+        padding: config.space.S300,
+        borderRadius: config.radii.R400,
+        background: color.SurfaceVariant.Container,
+        border: `${config.borderWidth.B300} solid ${
+          playing ? color.Primary.Main : color.SurfaceVariant.ContainerLine
+        }`,
+      }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setHovered(true)}
+      onBlur={(e: React.FocusEvent<HTMLDivElement>) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHovered(false);
+      }}
+    >
+      {showDelete && (
+        <IconButton
+          size="300"
+          radii="300"
+          variant="Critical"
+          fill="None"
+          onClick={remove}
+          disabled={busy}
+          title="Delete"
+          aria-label={`Delete ${sound.name}`}
+          style={{ position: 'absolute', top: config.space.S100, right: config.space.S100 }}
+        >
           <Icon size="100" src={Icons.Delete} />
         </IconButton>
       )}
+      <Box
+        grow="Yes"
+        direction="Column"
+        alignItems="Center"
+        justifyContent="Center"
+        gap="100"
+        style={{ maxWidth: '100%', minHeight: 0 }}
+      >
+        <Text
+          size="T400"
+          align="Center"
+          style={{
+            maxWidth: '100%',
+            wordBreak: 'break-word',
+            display: '-webkit-box',
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+          }}
+        >
+          <b>{sound.name}</b>
+        </Text>
+        <Text
+          size="T200"
+          align="Center"
+          priority={error ? undefined : '300'}
+          truncate
+          style={{ maxWidth: '100%', color: error ? color.Critical.Main : undefined }}
+        >
+          {error ?? `by ${getMxIdLocalPart(sound.uploader) ?? sound.uploader}`}
+        </Text>
+      </Box>
+      <Button
+        size="400"
+        radii="Pill"
+        variant="Primary"
+        fill="Solid"
+        onClick={toggle}
+        title={playing ? 'Stop' : 'Play'}
+        aria-label={`${playing ? 'Stop' : 'Play'} ${sound.name}`}
+        style={{ width: toRem(44), height: toRem(44), padding: 0 }}
+      >
+        <Icon size="400" src={playing ? Icons.Pause : Icons.Play} filled />
+      </Button>
     </Box>
   );
 }
@@ -205,55 +327,50 @@ export function Soundboard() {
   }, [refresh]);
 
   return (
-    <Page>
-      <Box grow="Yes">
-        <Scroll hideTrack visibility="Hover">
-          <PageContent>
-            <PageContentCenter>
-              <PageHeroSection>
-                <Box direction="Column" gap="700">
-                  <PageHero
-                    icon={<Icon size="600" src={Icons.VolumeHigh} />}
-                    title="Soundboard"
-                    subTitle="Short clips anyone can play in voice calls. Open them from the speaker button in the call bar."
-                  />
-                  <Box direction="Column" gap="300">
-                    {error && (
-                      <Text size="T300" style={{ color: 'var(--tc-critical-normal, #c33)' }}>
-                        {error}
-                      </Text>
-                    )}
-                    {data && <UploadCard maxBytes={data.max_bytes} onUploaded={refresh} />}
-                    {!data && !error && <Spinner />}
-                    {data && (
-                      <SequenceCard
-                        variant="SurfaceVariant"
-                        direction="Column"
-                        style={{ padding: `${config.space.S200} ${config.space.S400}` }}
-                      >
-                        {data.sounds.length === 0 ? (
-                          <Text size="T300" priority="300" style={{ padding: `${config.space.S200} 0` }}>
-                            No sounds yet.
-                          </Text>
-                        ) : (
-                          data.sounds.map((s) => (
-                            <SoundRow
-                              key={s.id}
-                              sound={s}
-                              canDelete={data.admin || s.uploader === data.me}
-                              onDeleted={refresh}
-                            />
-                          ))
-                        )}
-                      </SequenceCard>
-                    )}
-                  </Box>
-                </Box>
-              </PageHeroSection>
-            </PageContentCenter>
-          </PageContent>
-        </Scroll>
+    <SpearSidePage
+      icon={Icons.VolumeHigh}
+      title="Soundboard"
+      side={
+        <Box direction="Column" gap="500">
+          <Text size="T300" priority="300">
+            Short clips anyone can play in voice calls. Open them from the speaker button in the
+            call bar.
+          </Text>
+          {data && <UploadForm maxBytes={data.max_bytes} onUploaded={refresh} />}
+        </Box>
+      }
+    >
+      <Box direction="Column" gap="400">
+        {error && (
+          <Text size="T300" style={{ color: color.Critical.Main }}>
+            {error}
+          </Text>
+        )}
+        {!data && !error && <Spinner />}
+        {data && data.sounds.length === 0 && (
+          <Text size="T300" priority="300">
+            No sounds yet. Add one from the column on the left.
+          </Text>
+        )}
+        {data && data.sounds.length > 0 && (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: `repeat(auto-fill, minmax(${toRem(150)}, 1fr))`,
+              gap: config.space.S300,
+            }}
+          >
+            {data.sounds.map((s) => (
+              <SoundTile
+                key={s.id}
+                sound={s}
+                canDelete={data.admin || s.uploader === data.me}
+                onDeleted={refresh}
+              />
+            ))}
+          </div>
+        )}
       </Box>
-    </Page>
+    </SpearSidePage>
   );
 }

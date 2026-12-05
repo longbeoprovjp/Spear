@@ -1,0 +1,55 @@
+diff --git a/src/app/pages/client/explore/Explore.tsx b/src/app/pages/client/explore/Explore.tsx
+index dae8316..6b31a1e 100644
+--- a/src/app/pages/client/explore/Explore.tsx
++++ b/src/app/pages/client/explore/Explore.tsx
+@@ -166,6 +166,10 @@ export function Explore() {
+ 
+   const featuredSelected = useExploreFeaturedSelected();
+   const selectedServer = useExploreServer();
++  // Spear: no featured rooms are configured, so hide the always-empty Featured entry.
++  const hasFeatured =
++    (clientConfig.featuredCommunities?.spaces?.length ?? 0) > 0 ||
++    (clientConfig.featuredCommunities?.rooms?.length ?? 0) > 0;
+ 
+   return (
+     <PageNav>
+@@ -182,22 +186,24 @@ export function Explore() {
+       <PageNavContent>
+         <Box direction="Column" gap="300">
+           <NavCategory>
+-            <NavItem variant="Background" radii="400" aria-selected={featuredSelected}>
+-              <NavLink to={getExploreFeaturedPath()}>
+-                <NavItemContent>
+-                  <Box as="span" grow="Yes" alignItems="Center" gap="200">
+-                    <Avatar size="200" radii="400">
+-                      <Icon src={Icons.Bulb} size="100" filled={featuredSelected} />
+-                    </Avatar>
+-                    <Box as="span" grow="Yes">
+-                      <Text as="span" size="Inherit" truncate>
+-                        Featured
+-                      </Text>
++            {hasFeatured && (
++              <NavItem variant="Background" radii="400" aria-selected={featuredSelected}>
++                <NavLink to={getExploreFeaturedPath()}>
++                  <NavItemContent>
++                    <Box as="span" grow="Yes" alignItems="Center" gap="200">
++                      <Avatar size="200" radii="400">
++                        <Icon src={Icons.Bulb} size="100" filled={featuredSelected} />
++                      </Avatar>
++                      <Box as="span" grow="Yes">
++                        <Text as="span" size="Inherit" truncate>
++                          Featured
++                        </Text>
++                      </Box>
+                     </Box>
+-                  </Box>
+-                </NavItemContent>
+-              </NavLink>
+-            </NavItem>
++                  </NavItemContent>
++                </NavLink>
++              </NavItem>
++            )}
+             {userServer && (
+               <NavItem
+                 variant="Background"

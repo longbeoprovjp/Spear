@@ -1,0 +1,49 @@
+{
+  "settings": [
+    {
+      "env": "SPEAR_MINECRAFT_EULA",
+      "accept": "https://aka.ms/MinecraftEULA",
+      "ask": "Do you accept the Minecraft EULA?"
+    }
+  ],
+  "id": "minecraft",
+  "name": "Minecraft (Java)",
+  "description": "Paper server, latest release.",
+  "about": "A sandbox game by Mojang Studios: explore an endless world made of blocks, gather resources, craft tools and build whatever you can imagine, alone or with friends. Out since 2011, it is the best-selling video game of all time.",
+  "link": "https://www.minecraft.net/",
+  "developer": "Mojang Studios",
+  "publisher": "Mojang Studios",
+  "released": "Nov 18, 2011",
+  "genres": [
+    "Sandbox",
+    "Survival"
+  ],
+  "image": "itzg/minecraft-server:2026.11.0-java25",
+  "ports": [
+    {
+      "port": 25565,
+      "proto": "tcp"
+    }
+  ],
+  "env": {
+    "EULA": "$SPEAR_MINECRAFT_EULA",
+    "TYPE": "PAPER",
+    "MEMORY": "3G",
+    "MOTD": "Spear",
+    "HIDE_ONLINE_PLAYERS": "TRUE"
+  },
+  "volume": "/data",
+  "memory_mb": 4096,
+  "requires": {
+    "env": "SPEAR_MINECRAFT_EULA",
+    "equals": "TRUE",
+    "message": "The Minecraft EULA hasn't been accepted. An admin runs: server/add-game.sh minecraft"
+  },
+  "join": "Minecraft → Multiplayer → Add Server → {host}",
+  "copy": [
+    {
+      "label": "Copy address",
+      "value": "{host}"
+    }
+  ]
+}

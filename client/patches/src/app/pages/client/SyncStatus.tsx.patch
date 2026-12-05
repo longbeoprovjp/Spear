@@ -1,0 +1,21 @@
+diff --git a/src/app/pages/client/SyncStatus.tsx b/src/app/pages/client/SyncStatus.tsx
+index 9cd4b0b..9919def 100644
+--- a/src/app/pages/client/SyncStatus.tsx
++++ b/src/app/pages/client/SyncStatus.tsx
+@@ -30,12 +30,10 @@ export function SyncStatus({ mx }: SyncStatusProps) {
+     }, [])
+   );
+ 
+-  if (
+-    (stateData.current === SyncState.Prepared ||
+-      stateData.current === SyncState.Syncing ||
+-      stateData.current === SyncState.Catchup) &&
+-    stateData.previous !== SyncState.Syncing
+-  ) {
++  // Spear: only show "Connecting..." while catching up after a lost connection. Upstream also
++  // showed it for Prepared/first Syncing, which lasts until the first 30 s long-poll returns,
++  // so every reload looked like it took ~30 s to connect even though it was ready in under 1 s.
++  if (stateData.current === SyncState.Catchup) {
+     return (
+       <Box direction="Column" shrink="No">
+         <Box

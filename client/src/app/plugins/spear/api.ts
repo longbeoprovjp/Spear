@@ -247,7 +247,14 @@ export type Tracker = {
   room_id: string;
   paused: boolean;
   created: number;
-  config: { steam_id?: string; persona?: string };
+  config: {
+    steam_id?: string;
+    persona?: string;
+    url?: string;
+    keyword?: string;
+    when?: 'appears' | 'disappears';
+    present?: boolean;
+  };
 };
 export type BotsOverview = {
   ready: boolean;

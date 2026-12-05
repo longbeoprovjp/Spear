@@ -1,0 +1,21 @@
+diff --git a/src/app/features/lobby/SpaceItem.tsx b/src/app/features/lobby/SpaceItem.tsx
+index ed3eaff..60bdb4e 100644
+--- a/src/app/features/lobby/SpaceItem.tsx
++++ b/src/app/features/lobby/SpaceItem.tsx
+@@ -297,6 +297,16 @@ function AddRoomButton({ item }: { item: HierarchyItem }) {
+             >
+               <Text size="T300">Voice Room</Text>
+             </MenuItem>
++            {/* Spear: Watch Together rooms */}
++            <MenuItem
++              size="300"
++              radii="300"
++              variant="Primary"
++              fill="None"
++              onClick={() => handleCreateRoom(CreateRoomType.WatchRoom)}
++            >
++              <Text size="T300">Watch Together</Text>
++            </MenuItem>
+             <MenuItem size="300" radii="300" fill="None" onClick={handleAddExisting}>
+               <Text size="T300">Existing Room</Text>
+             </MenuItem>

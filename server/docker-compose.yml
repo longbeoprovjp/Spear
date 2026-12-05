@@ -89,11 +89,13 @@ services:
   api:
     build: ../api
     network_mode: host
+    # Game settings (passwords, licence acceptance) that games.json refers to as $NAME.
+    # server/add-game.sh writes them; the file stays on the server (git-ignored).
+    env_file:
+      - path: ./games.env
+        required: false
     environment:
       SPEAR_HOST: ${SPEAR_HOST}
-      SPEAR_MINECRAFT_EULA: ${SPEAR_MINECRAFT_EULA:-}
-      SPEAR_VALHEIM_PASSWORD: ${SPEAR_VALHEIM_PASSWORD:-}
-      SPEAR_TERRARIA_PASSWORD: ${SPEAR_TERRARIA_PASSWORD:-}
       # Shared with the relay VPS (relay/install-relay-report.sh): its SSH and WireGuard report.
       SPEAR_RELAY_REPORT_KEY: ${SPEAR_RELAY_REPORT_KEY:-}
       # GIF search: a free KLIPY key from partner.klipy.com/api-keys. Empty = search off.
@@ -115,6 +117,9 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./games.json:/etc/spear/games.json:ro
+      # Tile pictures for the Games page, named after the game id (minecraft.jpg). New files show
+      # up without a restart.
+      - ./game-pictures:/etc/spear/game-pictures:ro
       - spear_sounds:/var/lib/spear/sounds
       - spear_bots:/var/lib/spear/bots
       # Caddy's access log, read for the Security page (admins only).

@@ -1,0 +1,54 @@
+diff --git a/src/app/features/room/Room.tsx b/src/app/features/room/Room.tsx
+index ae42da8..c1fcb9e 100644
+--- a/src/app/features/room/Room.tsx
++++ b/src/app/features/room/Room.tsx
+@@ -20,6 +20,8 @@ import { callChatAtom } from '../../state/callEmbed';
+ import { CallChatView } from './CallChatView';
+ import { useCallEmbed } from '../../hooks/useCallEmbed';
+ import { useCallMembers, useCallSession } from '../../hooks/useCall';
++import { isWatchRoom } from '../../plugins/spear/watch';
++import { WatchPanel } from '../watch/WatchPanel';
+ 
+ export function Room() {
+   const { eventId } = useParams();
+@@ -50,6 +52,40 @@ export function Room() {
+   );
+ 
+   const callView = callEmbed?.roomId === room.roomId || room.isCallRoom() || callMembers.length > 0;
++  const watchRoom = isWatchRoom(room);
++
++  // Spear: Watch Together rooms: the shared player on top, the room's voice call underneath,
++  // chat in the side panel like other call rooms.
++  if (watchRoom) {
++    return (
++      <PowerLevelsContextProvider value={powerLevels}>
++        <Box grow="Yes">
++          {(screenSize === ScreenSize.Desktop || !chat) && (
++            <Box grow="Yes" direction="Column" style={{ minWidth: 0 }}>
++              <RoomViewHeader callView />
++              <Box grow="Yes" direction="Column" style={{ minHeight: 0 }}>
++                <Box direction="Column" style={{ flex: '1 1 62%', minHeight: 0 }}>
++                  <WatchPanel room={room} />
++                </Box>
++                <Line variant="Background" size="300" />
++                <Box style={{ flex: '1 1 38%', minHeight: '12rem' }}>
++                  <CallView />
++                </Box>
++              </Box>
++            </Box>
++          )}
++          {chat && (
++            <>
++              {screenSize === ScreenSize.Desktop && (
++                <Line variant="Background" direction="Vertical" size="300" />
++              )}
++              <CallChatView />
++            </>
++          )}
++        </Box>
++      </PowerLevelsContextProvider>
++    );
++  }
+ 
+   return (
+     <PowerLevelsContextProvider value={powerLevels}>

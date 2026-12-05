@@ -106,7 +106,6 @@ export function SoundboardButton({ callEmbed }: SoundboardButtonProps) {
                         style={{ maxWidth: toRem(146) }}
                       >
                         <Text size="B300" truncate>
-                          {s.emoji ? `${s.emoji} ` : ''}
                           {s.name}
                         </Text>
                       </Button>

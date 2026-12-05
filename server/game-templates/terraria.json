@@ -1,0 +1,55 @@
+{
+  "settings": [
+    {
+      "env": "SPEAR_TERRARIA_PASSWORD",
+      "ask": "Join password",
+      "secret": true,
+      "min_length": 1
+    }
+  ],
+  "id": "terraria",
+  "name": "Terraria",
+  "description": "2D adventure, digging and building, up to 8 players. Everyone needs Terraria 1.4.5.7 (Steam). Medium world.",
+  "about": "A 2D action adventure where nothing is impossible: dig deep, fight monsters and bosses, explore and build your own world.",
+  "link": "https://store.steampowered.com/app/105600/Terraria/",
+  "developer": "Re-Logic",
+  "publisher": "Re-Logic",
+  "released": "May 16, 2011",
+  "genres": [
+    "Action",
+    "Adventure",
+    "Indie",
+    "RPG"
+  ],
+  "image": "brammys/terraria:1.4.5.7",
+  "ports": [
+    {
+      "port": 7777,
+      "proto": "tcp"
+    }
+  ],
+  "env": {
+    "TERRARIA_WORLD": "/worlds/Spear.wld",
+    "TERRARIA_AUTOCREATE": "2",
+    "TERRARIA_MAXPLAYERS": "8",
+    "TERRARIA_PASSWORD": "$SPEAR_TERRARIA_PASSWORD",
+    "TERRARIA_NOUPNP": "1"
+  },
+  "volume": "/worlds",
+  "memory_mb": 2048,
+  "requires": {
+    "env": "SPEAR_TERRARIA_PASSWORD",
+    "message": "No Terraria password is set. An admin runs: server/add-game.sh terraria"
+  },
+  "join": "Terraria → Multiplayer → Join via IP → {host}, port 7777. Password: {$SPEAR_TERRARIA_PASSWORD}",
+  "copy": [
+    {
+      "label": "Copy address",
+      "value": "{host}"
+    },
+    {
+      "label": "Copy password",
+      "value": "{$SPEAR_TERRARIA_PASSWORD}"
+    }
+  ]
+}

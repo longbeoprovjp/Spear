@@ -1,0 +1,20 @@
+diff --git a/src/app/features/room-nav/RoomNavItem.tsx b/src/app/features/room-nav/RoomNavItem.tsx
+index 0834111..1763639 100644
+--- a/src/app/features/room-nav/RoomNavItem.tsx
++++ b/src/app/features/room-nav/RoomNavItem.tsx
+@@ -1,4 +1,5 @@
+ import React, { MouseEventHandler, forwardRef, useState } from 'react';
++import { isWatchRoom } from '../../plugins/spear/watch';
+ import { Room } from 'matrix-js-sdk';
+ import {
+   Avatar,
+@@ -326,7 +327,8 @@ export function RoomNavItem({
+       {...hoverProps}
+       {...focusWithinProps}
+     >
+-      <NavLink to={linkPath} onClick={room.isCallRoom() ? handleStartCall : undefined}>
++      {/* Spear: watch rooms open without joining the call; join voice from the room. */}
++      <NavLink to={linkPath} onClick={room.isCallRoom() && !isWatchRoom(room) ? handleStartCall : undefined}>
+         <NavItemContent>
+           <Box as="span" grow="Yes" alignItems="Center" gap="200">
+             <Avatar size="200" radii="400">

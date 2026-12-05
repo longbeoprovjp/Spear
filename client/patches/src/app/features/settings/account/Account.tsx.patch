@@ -1,0 +1,23 @@
+diff --git a/src/app/features/settings/account/Account.tsx b/src/app/features/settings/account/Account.tsx
+index c4b56e4..b8e806a 100644
+--- a/src/app/features/settings/account/Account.tsx
++++ b/src/app/features/settings/account/Account.tsx
+@@ -5,6 +5,7 @@ import { MatrixId } from './MatrixId';
+ import { Profile } from './Profile';
+ import { ContactInformation } from './ContactInfo';
+ import { IgnoredUserList } from './IgnoredUserList';
++import { ChangePassword, InviteCodes, Pronouns } from './SpearAccount';
+ 
+ type AccountProps = {
+   requestClose: () => void;
+@@ -31,6 +32,10 @@ export function Account({ requestClose }: AccountProps) {
+           <PageContent>
+             <Box direction="Column" gap="700">
+               <Profile />
++              {/* Spear: pronouns, password change, invite codes (admins only) */}
++              <Pronouns />
++              <ChangePassword />
++              <InviteCodes />
+               <MatrixId />
+               <ContactInformation />
+               <IgnoredUserList />

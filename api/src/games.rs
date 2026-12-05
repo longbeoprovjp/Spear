@@ -6,11 +6,12 @@
 //! world (plus `spear-game-<id>-<path>` for each of `extra_volumes`), so worlds survive
 //! stop/start and image upgrades.
 
-use std::{collections::HashMap, env, sync::Arc};
+use std::{collections::HashMap, env, path::PathBuf, sync::Arc, time::UNIX_EPOCH};
 
 use axum::{
     extract::{Path, State},
-    http::{HeaderMap, Method, StatusCode},
+    http::{header, HeaderMap, Method, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,19 @@ pub struct Game {
     /// Values the Games page offers copy buttons for (address, password), filled like `join`.
     #[serde(default)]
     pub copy: Vec<CopyItem>,
+    /// For the info popup: what the game is, its official page (https only), and store facts.
+    #[serde(default)]
+    pub about: String,
+    #[serde(default)]
+    pub link: String,
+    #[serde(default)]
+    pub developer: String,
+    #[serde(default)]
+    pub publisher: String,
+    #[serde(default)]
+    pub released: String,
+    #[serde(default)]
+    pub genres: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -88,8 +102,18 @@ pub struct Games {
     catalog: Catalog,
     docker_sock: String,
     host: String,
+    /// Tile pictures for the Games page: `<game id>.webp|jpg|jpeg|png|avif` (server/game-pictures).
+    pictures: PathBuf,
     busy: Mutex<HashMap<String, Busy>>,
+    /// When each person sent their recent game requests, for the daily limit.
+    requests: Mutex<HashMap<String, Vec<u64>>>,
 }
+
+/// Game requests one person can send per day.
+const REQUESTS_PER_DAY: usize = 5;
+
+const PICTURE_TYPES: [(&str, &str); 5] =
+    [("webp", "image/webp"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("png", "image/png"), ("avif", "image/avif")];
 
 #[derive(Serialize)]
 pub struct GameStatus {
@@ -101,6 +125,15 @@ pub struct GameStatus {
     join: String,
     copy: Vec<CopyItem>,
     message: Option<String>,
+    /// Link to the tile picture, if there is one. `?v=` changes when the file does, so browsers
+    /// can cache each version forever.
+    picture: Option<String>,
+    about: String,
+    link: String,
+    developer: String,
+    publisher: String,
+    released: String,
+    genres: Vec<String>,
 }
 
 fn container(id: &str) -> String {
@@ -125,9 +158,110 @@ fn fill_join(text: &str, host: &str) -> String {
     out
 }
 
+/// Reads games.json. Bad JSON is an error (the caller then shows no games); a game with a bad
+/// id is left out on its own, since its id becomes part of a container name.
+fn parse_catalog(text: &str) -> Result<Catalog, serde_json::Error> {
+    let mut catalog: Catalog = serde_json::from_str(text)?;
+    catalog.games.retain(|g| {
+        let ok = !g.id.is_empty() && g.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if !ok {
+            eprintln!("skipping game {:?}: its id must be lowercase letters, digits or -", g.id);
+        }
+        ok
+    });
+    // The link becomes a clickable button; only plain https pages (no javascript: and the like).
+    for g in &mut catalog.games {
+        if !g.link.is_empty() && !g.link.starts_with("https://") {
+            eprintln!("game {:?}: link must start with https://, leaving it out", g.id);
+            g.link.clear();
+        }
+    }
+    Ok(catalog)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bad_catalog_is_an_error_not_an_exit() {
+        assert!(parse_catalog("{ not json").is_err());
+        assert!(parse_catalog(r#"{"games": "wrong type"}"#).is_err());
+    }
+
+    #[test]
+    fn bad_game_id_skips_only_that_game() {
+        let c = parse_catalog(
+            r#"{"games": [{"id": "Bad Id", "name": "x", "image": "x"}, {"id": "valheim-2", "name": "Valheim", "image": "v"}]}"#,
+        );
+        let ids: Vec<String> = c.unwrap().games.into_iter().map(|g| g.id).collect();
+        assert_eq!(ids, ["valheim-2"]);
+    }
+
+    #[test]
+    fn pictures_are_found_by_id() {
+        let dir = std::env::temp_dir().join(format!("spear-pictures-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("valheim.png"), b"png").unwrap();
+        let games = Games {
+            catalog: Catalog { games: vec![] },
+            docker_sock: String::new(),
+            host: String::new(),
+            pictures: dir.clone(),
+            busy: Mutex::new(HashMap::new()),
+            requests: Mutex::new(HashMap::new()),
+        };
+        let (path, mime, _) = games.picture_of("valheim").unwrap();
+        assert_eq!((path, mime), (dir.join("valheim.png"), "image/png"));
+        assert!(games.picture_of("minecraft").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn requests_are_checked() {
+        let r = |name: &str, url: &str| check_request(&GameRequest { name: name.into(), url: url.into() });
+        assert_eq!(r(" Stardew Valley ", "store.steampowered.com/app/413150").unwrap(), ("Stardew Valley".into(), "https://store.steampowered.com/app/413150".into()));
+        assert!(r("", "https://a.com").is_err());
+        assert!(r("x", "javascript:alert(1)").is_err());
+        assert!(r("x", "not a link at all").is_err());
+        assert!(r(&"x".repeat(61), "https://a.com").is_err());
+    }
+
+    #[test]
+    fn only_https_links() {
+        let c = parse_catalog(r#"{"games": [{"id": "a", "name": "A", "image": "x", "link": "javascript:alert(1)"},
+                                             {"id": "b", "name": "B", "image": "x", "link": "https://example.com/"}]}"#)
+        .unwrap();
+        assert_eq!(c.games[0].link, "");
+        assert_eq!(c.games[1].link, "https://example.com/");
+    }
+
+    /// Every template in server/game-templates (what server/add-game.sh adds) loads as a game.
+    #[test]
+    fn templates_load() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../server/game-templates");
+        let mut n = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let c = parse_catalog(&format!("{{\"games\": [{text}]}}")).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            assert_eq!(c.games.len(), 1, "{} has a bad id", path.display());
+            assert!(!c.games[0].about.is_empty() && c.games[0].link.starts_with("https://"), "{}", path.display());
+            n += 1;
+        }
+        assert!(n > 0);
+    }
+
+    #[test]
+    fn shipped_catalog_loads_every_game() {
+        let text = include_str!("../../server/games.json");
+        let all: Value = serde_json::from_str(text).unwrap();
+        let loaded = parse_catalog(text).unwrap();
+        assert_eq!(loaded.games.len(), all["games"].as_array().unwrap().len());
+        for g in &loaded.games {
+            assert!(!g.about.is_empty() && g.link.starts_with("https://"), "{} needs about and an https link", g.id);
+        }
+    }
 
     #[test]
     fn extra_volume_names() {
@@ -147,29 +281,36 @@ mod tests {
 
 impl Games {
     pub fn load(path: &str, docker_sock: String, host: String) -> Self {
+        // A broken games.json must only turn off games. spear-api also runs the login guard,
+        // so exiting here would stop everyone from logging in.
         let catalog = match std::fs::read_to_string(path) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                eprintln!("{path} is not valid: {e}");
-                std::process::exit(1);
+            Ok(text) => parse_catalog(&text).unwrap_or_else(|e| {
+                eprintln!("{path} is not valid, so the Games page is empty until it is fixed: {e}");
+                Catalog { games: vec![] }
             }),
             Err(_) => {
                 println!("no game catalog at {path}; Games page will be empty");
                 Catalog { games: vec![] }
             }
         };
-        for g in &catalog.games {
-            let ok = !g.id.is_empty() && g.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-            if !ok {
-                eprintln!("game id {:?} must be lowercase letters, digits or -", g.id);
-                std::process::exit(1);
-            }
-        }
         Self {
             catalog,
             docker_sock,
             host,
+            pictures: PathBuf::from(env::var("SPEAR_GAME_PICTURES").unwrap_or_else(|_| "/etc/spear/game-pictures".into())),
+            requests: Mutex::new(HashMap::new()),
             busy: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// The picture file for a game, its content type and when it last changed. Only ids from
+    /// games.json get here, and those are checked to be lowercase letters, digits and '-'.
+    fn picture_of(&self, id: &str) -> Option<(PathBuf, &'static str, u64)> {
+        PICTURE_TYPES.iter().find_map(|(ext, mime)| {
+            let path = self.pictures.join(format!("{id}.{ext}"));
+            let changed = std::fs::metadata(&path).ok()?.modified().ok()?;
+            Some((path, *mime, changed.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)))
+        })
     }
 
     fn find(&self, id: &str) -> Option<&Game> {
@@ -240,6 +381,13 @@ impl Games {
                 .map(|c| CopyItem { label: c.label.clone(), value: fill_join(&c.value, &self.host) })
                 .collect(),
             message,
+            picture: self.picture_of(&game.id).map(|(_, _, v)| format!("/api/games/{}/picture?v={v}", game.id)),
+            about: game.about.clone(),
+            link: game.link.clone(),
+            developer: game.developer.clone(),
+            publisher: game.publisher.clone(),
+            released: game.released.clone(),
+            genres: game.genres.clone(),
         }
     }
 
@@ -318,6 +466,62 @@ pub async fn list(State(app): State<Arc<AppState>>, headers: HeaderMap) -> Resul
         out.push(games.status_of(g).await);
     }
     Ok(Json(out))
+}
+
+/// A game's tile picture. No sign-in needed: an <img> can't send the access token, and these are
+/// just game artwork.
+pub async fn picture(State(app): State<Arc<AppState>>, Path(id): Path<String>) -> Response {
+    let found = app.games.find(&id).and_then(|g| app.games.picture_of(&g.id));
+    let Some((path, mime, _)) = found else { return StatusCode::NOT_FOUND.into_response() };
+    match tokio::fs::read(&path).await {
+        Ok(bytes) => ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], bytes).into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct GameRequest {
+    name: String,
+    url: String,
+}
+
+/// Checks a request's game name and official link. Returns them cleaned up.
+fn check_request(req: &GameRequest) -> Result<(String, String), ApiError> {
+    let name: String = req.name.trim().chars().filter(|c| !c.is_control()).collect();
+    if name.is_empty() || name.chars().count() > 60 {
+        return Err(err(StatusCode::BAD_REQUEST, "give the game's name (up to 60 characters)"));
+    }
+    let mut url = req.url.trim().to_string();
+    if !url.contains("://") {
+        url = format!("https://{url}");
+    }
+    let parsed = reqwest::Url::parse(&url).map_err(|_| err(StatusCode::BAD_REQUEST, "that isn't a valid link"))?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() || url.len() > 300 {
+        return Err(err(StatusCode::BAD_REQUEST, "paste the game's official page, e.g. its Steam page"));
+    }
+    Ok((name, parsed.to_string()))
+}
+
+/// "Request a game" on the Games page: the bot posts it to the admins' Game requests room.
+pub async fn request(State(app): State<Arc<AppState>>, headers: HeaderMap, Json(req): Json<GameRequest>) -> Result<Json<Value>, ApiError> {
+    let user = app.auth.authorize(&headers).await?;
+    let (name, url) = check_request(&req)?;
+    if app.auth.admins().is_empty() {
+        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "no admin is set up to receive requests"));
+    }
+    {
+        let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let mut sent = app.games.requests.lock().await;
+        let mine = sent.entry(user.clone()).or_default();
+        mine.retain(|t| now.saturating_sub(*t) < 24 * 3600);
+        if mine.len() >= REQUESTS_PER_DAY {
+            return Err(err(StatusCode::TOO_MANY_REQUESTS, &format!("you can send {REQUESTS_PER_DAY} requests a day; try again tomorrow")));
+        }
+        mine.push(now);
+    }
+    app.bots.game_request(app.auth.admins(), &user, &name, &url).await?;
+    println!("{user} requested a game: {name} {url}");
+    Ok(Json(json!({ "ok": true })))
 }
 
 pub async fn start(State(app): State<Arc<AppState>>, Path(id): Path<String>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {

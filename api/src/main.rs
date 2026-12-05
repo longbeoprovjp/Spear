@@ -1,5 +1,5 @@
 //! spear-api: runs the backends for the Games page (games.rs), the soundboard (sounds.rs) and GIF
-//! search (gifs.rs), the link-safety check (links.rs) the Bots page (bots.rs, steam.rs) and Watch Together cleanup (watch.rs). Callers are identified by their Matrix access token (auth.rs).
+//! search (gifs.rs), the link-safety check (links.rs) the Bots page (bots.rs, steam.rs, web.rs) and Watch Together cleanup (watch.rs). Callers are identified by their Matrix access token (auth.rs).
 
 mod auth;
 mod bots;
@@ -13,6 +13,7 @@ mod security;
 mod sounds;
 mod steam;
 mod watch;
+mod web;
 
 use std::{env, net::SocketAddr, sync::Arc};
 
@@ -93,6 +94,7 @@ async fn main() {
     });
     steam::spawn(app.bots.clone());
     watch::spawn(app.watch.clone());
+    web::spawn(app.bots.clone());
 
     let addr: SocketAddr = env::var("SPEAR_API_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8080".into())
@@ -107,6 +109,8 @@ async fn main() {
         .route("/api/security/report", get(security::report))
         .route("/api/relay/report", post(relay::receive))
         .route("/api/games", get(games::list))
+        .route("/api/games/requests", post(games::request))
+        .route("/api/games/{id}/picture", get(games::picture))
         .route("/api/games/{id}/start", post(games::start))
         .route("/api/games/{id}/stop", post(games::stop))
         .route(

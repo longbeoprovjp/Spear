@@ -1,0 +1,31 @@
+diff --git a/src/app/hooks/useRoomMembers.ts b/src/app/hooks/useRoomMembers.ts
+index df36901..90679cd 100644
+--- a/src/app/hooks/useRoomMembers.ts
++++ b/src/app/hooks/useRoomMembers.ts
+@@ -1,4 +1,10 @@
+-import { MatrixClient, MatrixEvent, RoomMember, RoomMemberEvent } from 'matrix-js-sdk';
++import {
++  MatrixClient,
++  MatrixEvent,
++  RoomMember,
++  RoomMemberEvent,
++  RoomStateEvent,
++} from 'matrix-js-sdk';
+ import { useEffect, useState } from 'react';
+ 
+ export const useRoomMembers = (mx: MatrixClient, roomId: string): RoomMember[] => {
+@@ -26,10 +32,14 @@ export const useRoomMembers = (mx: MatrixClient, roomId: string): RoomMember[] =
+ 
+     mx.on(RoomMemberEvent.Membership, updateMemberList);
+     mx.on(RoomMemberEvent.PowerLevel, updateMemberList);
++    // Spear: also on any member update (new avatar or display name). Before, the member list
++    // kept showing someone's old picture until they joined/left or the page was reloaded.
++    mx.on(RoomStateEvent.Members, updateMemberList);
+     return () => {
+       disposed = true;
+       mx.removeListener(RoomMemberEvent.Membership, updateMemberList);
+       mx.removeListener(RoomMemberEvent.PowerLevel, updateMemberList);
++      mx.removeListener(RoomStateEvent.Members, updateMemberList);
+     };
+   }, [mx, roomId]);
+ 

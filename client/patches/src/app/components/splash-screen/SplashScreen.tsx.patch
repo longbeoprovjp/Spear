@@ -1,0 +1,13 @@
+diff --git a/src/app/components/splash-screen/SplashScreen.tsx b/src/app/components/splash-screen/SplashScreen.tsx
+index 27adadb..b45dafb 100644
+--- a/src/app/components/splash-screen/SplashScreen.tsx
++++ b/src/app/components/splash-screen/SplashScreen.tsx
+@@ -21,7 +21,7 @@ export function SplashScreen({ children }: SplashScreenProps) {
+         justifyContent="Center"
+       >
+         <Text size="H2" align="Center">
+-          Cinny
++          Spear
+         </Text>
+       </Box>
+     </Box>

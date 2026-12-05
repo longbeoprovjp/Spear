@@ -1,0 +1,84 @@
+diff --git a/src/app/features/settings/Settings.tsx b/src/app/features/settings/Settings.tsx
+index 5e1a20f..c6c093b 100644
+--- a/src/app/features/settings/Settings.tsx
++++ b/src/app/features/settings/Settings.tsx
+@@ -1,4 +1,4 @@
+-import React, { useMemo, useState } from 'react';
++import React, { useEffect, useMemo, useState } from 'react';
+ import {
+   Avatar,
+   Box,
+@@ -30,6 +30,8 @@ import { Devices } from './devices';
+ import { EmojisStickers } from './emojis-stickers';
+ import { DeveloperTools } from './developer-tools';
+ import { About } from './about';
++import { Security } from './security';
++import { isSpearAdmin } from '../../plugins/spear/api';
+ import { UseStateProvider } from '../../components/UseStateProvider';
+ import { stopPropagation } from '../../utils/keyboard';
+ import { LogoutDialog } from '../../components/LogoutDialog';
+@@ -42,6 +44,8 @@ export enum SettingsPages {
+   EmojisStickersPage,
+   DeveloperToolsPage,
+   AboutPage,
++  // Spear: admins only
++  SecurityPage,
+ }
+ 
+ type SettingsMenuItem = {
+@@ -50,7 +54,7 @@ type SettingsMenuItem = {
+   icon: IconSrc;
+ };
+ 
+-const useSettingsMenuItems = (): SettingsMenuItem[] =>
++const useSettingsMenuItems = (admin: boolean): SettingsMenuItem[] =>
+   useMemo(
+     () => [
+       {
+@@ -83,13 +87,17 @@ const useSettingsMenuItems = (): SettingsMenuItem[] =>
+         name: 'Developer Tools',
+         icon: Icons.Terminal,
+       },
++      // Spear: who tried to log in or scan the server (admins only)
++      ...(admin
++        ? [{ page: SettingsPages.SecurityPage, name: 'Security', icon: Icons.Shield }]
++        : []),
+       {
+         page: SettingsPages.AboutPage,
+         name: 'About',
+         icon: Icons.Info,
+       },
+     ],
+-    []
++    [admin]
+   );
+ 
+ type SettingsProps = {
+@@ -111,7 +119,16 @@ export function Settings({ initialPage, requestClose }: SettingsProps) {
+     if (initialPage) return initialPage;
+     return screenSize === ScreenSize.Mobile ? undefined : SettingsPages.GeneralPage;
+   });
+-  const menuItems = useSettingsMenuItems();
++  // Spear: the Security page is only listed for Spear admins.
++  const [admin, setAdmin] = useState(false);
++  useEffect(() => {
++    let alive = true;
++    isSpearAdmin(mx).then((a) => alive && setAdmin(a));
++    return () => {
++      alive = false;
++    };
++  }, [mx]);
++  const menuItems = useSettingsMenuItems(admin);
+ 
+   const handlePageRequestClose = () => {
+     if (screenSize === ScreenSize.Mobile) {
+@@ -229,6 +246,9 @@ export function Settings({ initialPage, requestClose }: SettingsProps) {
+         <DeveloperTools requestClose={handlePageRequestClose} />
+       )}
+       {activePage === SettingsPages.AboutPage && <About requestClose={handlePageRequestClose} />}
++      {activePage === SettingsPages.SecurityPage && (
++        <Security requestClose={handlePageRequestClose} />
++      )}
+     </PageRoot>
+   );
+ }

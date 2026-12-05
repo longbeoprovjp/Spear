@@ -1,0 +1,38 @@
+diff --git a/src/app/features/room/MembersDrawer.tsx b/src/app/features/room/MembersDrawer.tsx
+index d920507..f53e0b5 100644
+--- a/src/app/features/room/MembersDrawer.tsx
++++ b/src/app/features/room/MembersDrawer.tsx
+@@ -47,6 +47,7 @@ import { settingsAtom } from '../../state/settings';
+ import { millify } from '../../plugins/millify';
+ import { ScrollTopContainer } from '../../components/scroll-top-container';
+ import { UserAvatar } from '../../components/user-avatar';
++import { MemberPresence } from '../../components/presence';
+ import { useRoomTypingMember } from '../../hooks/useRoomTypingMembers';
+ import { useMediaAuthentication } from '../../hooks/useMediaAuthentication';
+ import { useMembershipFilter, useMembershipFilterMenu } from '../../hooks/useMemberFilter';
+@@ -135,14 +136,17 @@ function MemberItem({
+       radii="400"
+       onClick={onClick}
+       before={
+-        <Avatar size="200">
+-          <UserAvatar
+-            userId={member.userId}
+-            src={avatarUrl ?? undefined}
+-            alt={name}
+-            renderFallback={() => <Icon size="50" src={Icons.User} filled />}
+-          />
+-        </Avatar>
++        // Spear: presence dot (green online, yellow away, grey offline)
++        <MemberPresence userId={member.userId} variant="Background">
++          <Avatar size="200">
++            <UserAvatar
++              userId={member.userId}
++              src={avatarUrl ?? undefined}
++              alt={name}
++              renderFallback={() => <Icon size="50" src={Icons.User} filled />}
++            />
++          </Avatar>
++        </MemberPresence>
+       }
+       after={
+         typing && (

@@ -1,0 +1,21 @@
+diff --git a/src/tile/MediaView.tsx b/src/tile/MediaView.tsx
+index 6ff97f7..9a2c812 100644
+--- a/src/tile/MediaView.tsx
++++ b/src/tile/MediaView.tsx
+@@ -31,6 +31,7 @@ import {
+ import { type ReactionOption } from "../reactions";
+ import { ReactionIndicator } from "../reactions/ReactionIndicator";
+ import { RTCConnectionStats } from "../RTCConnectionStats";
++import { SpearStreamStats } from "./SpearStreamStats";
+ 
+ interface Props extends ComponentProps<typeof animated.div> {
+   className?: string;
+@@ -148,6 +149,8 @@ export const MediaView: FC<Props> = ({
+           />
+         )}
+       </div>
++      {/* Spear: resolution/fps/bitrate overlay on screen shares */}
++      <SpearStreamStats video={video} />
+       <div className={styles.fg}>
+         <div className={styles.reactions}>
+           <RaisedHandIndicator

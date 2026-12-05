@@ -1,18 +1,15 @@
-// Spear: Bots page. Pick a bot, name it, choose who can see it, tell it what to track. Each
-// tracker is its own room where the bot posts alerts. "Only me" rooms contain just you and the
+// Spear: Bots page (layout: SpearSidePage). In the dark left column, pick a kind of bot from the
+// dropdown and fill in its form; in the middle, your bots and the ones others share. Each tracker is its
+// own room where the bot posts alerts. "Only me" rooms contain just you and the
 // bot (only the bot can invite); shared ones are listed here and in the Bots space for anyone to
 // join. Server side: api/src/bots.rs.
 import React, { FormEventHandler, useCallback, useEffect, useState } from 'react';
-import { Box, Button, Chip, color, config, Icon, Icons, Input, Scroll, Spinner, Text } from 'folds';
+import { Box, Button, Chip, color, config, Icon, Icons, Input, Spinner, Text } from 'folds';
 import { MatrixClient } from 'matrix-js-sdk';
-import {
-  Page,
-  PageContent,
-  PageContentCenter,
-  PageHero,
-  PageHeroSection,
-} from '../../../components/page';
+import { SpearSidePage } from '../SpearSidePage';
 import { SequenceCard } from '../../../components/sequence-card';
+import { ScreenSize, useScreenSizeContext } from '../../../hooks/useScreenSize';
+import { optionStyle, selectStyle } from '../gallery/Gallery';
 import { useMatrixClient } from '../../../hooks/useMatrixClient';
 import { useRoomNavigate } from '../../../hooks/useRoomNavigate';
 import { getMxIdLocalPart } from '../../../utils/matrix';
@@ -29,7 +26,24 @@ import {
 } from '../../../plugins/spear/api';
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const KIND_LABEL: Record<string, string> = { steam: 'Steam' };
+const KIND_LABEL: Record<string, string> = { steam: 'Steam', web: 'Web page' };
+
+/** One line under a bot's name: what kind it is and what it watches. */
+function describe(t: Tracker): string {
+  const kind = KIND_LABEL[t.kind] ?? t.kind;
+  if (t.kind === 'steam' && t.config.persona) return `${kind} · tracking ${t.config.persona}`;
+  if (t.kind === 'web' && t.config.url && t.config.keyword) {
+    let host = t.config.url;
+    try {
+      host = new URL(t.config.url).host;
+    } catch {
+      // keep the full link
+    }
+    const when = t.config.when === 'disappears' ? 'gone from' : 'on';
+    return `${kind} · “${t.config.keyword}” ${when} ${host}`;
+  }
+  return kind;
+}
 
 const userName = (mx: MatrixClient, userId: string) =>
   mx.getUser(userId)?.displayName || getMxIdLocalPart(userId) || userId;
@@ -75,21 +89,26 @@ function VisibilityPicker({
   );
 }
 
-function SetupForm({ bot, onDone, onCancel }: { bot: BotKind; onDone: (t: Tracker) => void; onCancel: () => void }) {
+function SetupForm({ bot, onDone }: { bot: BotKind; onDone: (t: Tracker) => void }) {
   const mx = useMatrixClient();
   const [visibility, setVisibility] = useState<BotVisibility>('private');
+  const [webWhen, setWebWhen] = useState<'appears' | 'disappears'>('appears');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
   const submit: FormEventHandler<HTMLFormElement> = async (evt) => {
     evt.preventDefault();
     const form = evt.currentTarget;
-    const name = (form.elements.namedItem('botName') as HTMLInputElement).value.trim();
-    const profile = (form.elements.namedItem('steamProfile') as HTMLInputElement | null)?.value.trim() ?? '';
+    const field = (n: string) => (form.elements.namedItem(n) as HTMLInputElement | null)?.value.trim() ?? '';
+    const name = field('botName');
+    const kindConfig: Record<string, string> =
+      bot.kind === 'web'
+        ? { url: field('webUrl'), keyword: field('webKeyword'), when: webWhen }
+        : { profile: field('steamProfile') };
     setBusy(true);
     setError(undefined);
     try {
-      const t = await createTracker(mx, { kind: bot.kind, name, visibility, config: { profile } });
+      const t = await createTracker(mx, { kind: bot.kind, name, visibility, config: kindConfig });
       await mx.joinRoom(t.room_id).catch(() => undefined);
       onDone(t);
     } catch (e) {
@@ -103,7 +122,7 @@ function SetupForm({ bot, onDone, onCancel }: { bot: BotKind; onDone: (t: Tracke
     <Box as="form" onSubmit={submit} direction="Column" gap="300">
       <Box direction="Column" gap="100">
         <Text size="L400">Name your bot</Text>
-        <Input name="botName" size="400" radii="300" variant="Background" maxLength={40} placeholder="e.g. Kai's Steam" required disabled={busy} />
+        <Input name="botName" size="400" radii="300" variant="SurfaceVariant" maxLength={40} placeholder={bot.kind === 'web' ? 'e.g. GPU restock' : "e.g. Kai's Steam"} required disabled={busy} />
       </Box>
       <Box direction="Column" gap="100">
         <Text size="L400">Who can see it</Text>
@@ -121,7 +140,7 @@ function SetupForm({ bot, onDone, onCancel }: { bot: BotKind; onDone: (t: Tracke
             name="steamProfile"
             size="400"
             radii="300"
-            variant="Background"
+            variant="SurfaceVariant"
             placeholder="https://steamcommunity.com/id/yourname"
             required
             disabled={busy}
@@ -131,6 +150,41 @@ function SetupForm({ bot, onDone, onCancel }: { bot: BotKind; onDone: (t: Tracke
             (Edit Profile → Privacy Settings).
           </Text>
         </Box>
+      )}
+      {bot.kind === 'web' && (
+        <>
+          <Box direction="Column" gap="100">
+            <Text size="L400">Page to watch</Text>
+            <Input name="webUrl" size="400" radii="300" variant="SurfaceVariant" placeholder="https://shop.example/item" required disabled={busy} />
+          </Box>
+          <Box direction="Column" gap="100">
+            <Text size="L400">Word or phrase</Text>
+            <Input name="webKeyword" size="400" radii="300" variant="SurfaceVariant" maxLength={100} placeholder="e.g. in stock" required disabled={busy} />
+            <Text size="T200" priority="300">
+              Upper and lower case don&apos;t matter.
+            </Text>
+          </Box>
+          <Box direction="Column" gap="100">
+            <Text size="L400">Post when it</Text>
+            <Box gap="200" wrap="Wrap">
+              {(['appears', 'disappears'] as const).map((w) => (
+                <Chip
+                  key={w}
+                  radii="Pill"
+                  variant={webWhen === w ? 'Primary' : 'Secondary'}
+                  aria-pressed={webWhen === w}
+                  onClick={() => !busy && setWebWhen(w)}
+                >
+                  <Text size="T200">{w === 'appears' ? 'Shows up' : 'Goes away'}</Text>
+                </Chip>
+              ))}
+            </Box>
+            <Text size="T200" priority="300">
+              Checked every 15 minutes. Works on pages that show their text without logging in; shops that
+              load everything with scripts, or block bots, may not work. The bot tells you when you create it.
+            </Text>
+          </Box>
+        </>
       )}
       {error && (
         <Text size="T200" style={{ color: color.Critical.Main }}>
@@ -147,9 +201,6 @@ function SetupForm({ bot, onDone, onCancel }: { bot: BotKind; onDone: (t: Tracke
           before={busy ? <Spinner size="100" variant="Primary" fill="Solid" /> : undefined}
         >
           <Text size="B400">Create</Text>
-        </Button>
-        <Button type="button" size="400" radii="300" variant="Secondary" fill="Soft" onClick={onCancel} disabled={busy}>
-          <Text size="B400">Cancel</Text>
         </Button>
       </Box>
     </Box>
@@ -194,8 +245,7 @@ function MyTrackerRow({ t, onChanged }: { t: Tracker; onChanged: () => void }) {
             <b>{t.name}</b>
           </Text>
           <Text size="T200" priority="300" truncate>
-            {KIND_LABEL[t.kind] ?? t.kind}
-            {t.config.persona ? ` · tracking ${t.config.persona}` : ''}
+            {describe(t)}
             {' · '}
             {t.visibility === 'private' ? 'Only me' : 'Shared'}
             {t.paused ? ' · Paused' : ''}
@@ -289,7 +339,7 @@ function SharedTrackerRow({ t }: { t: Tracker }) {
             <b>{t.name}</b>
           </Text>
           <Text size="T200" priority="300" truncate>
-            {KIND_LABEL[t.kind] ?? t.kind} · set up by {userName(mx, t.owner)}
+            {describe(t)} · set up by {userName(mx, t.owner)}
             {t.paused ? ' · Paused' : ''}
           </Text>
         </Box>
@@ -309,9 +359,10 @@ function SharedTrackerRow({ t }: { t: Tracker }) {
 export function Bots() {
   const mx = useMatrixClient();
   const { navigateRoom } = useRoomNavigate();
+  const mobile = useScreenSizeContext() === ScreenSize.Mobile;
   const [data, setData] = useState<BotsOverview>();
   const [error, setError] = useState<string>();
-  const [setup, setSetup] = useState<BotKind>();
+  const [kind, setKind] = useState<string>();
 
   const refresh = useCallback(async () => {
     try {
@@ -326,112 +377,106 @@ export function Bots() {
     refresh();
   }, [refresh]);
 
+  // The dropdown starts on the first bot that can be set up.
+  const chosen: BotKind | undefined =
+    data?.catalog.find((b) => b.kind === kind) ?? data?.catalog.find((b) => b.available) ?? data?.catalog[0];
+  const full = !!data && data.mine.length >= data.max_per_user;
+
   const card = (children: React.ReactNode) => (
     <SequenceCard variant="SurfaceVariant" direction="Column" style={{ padding: `${config.space.S200} ${config.space.S400}` }}>
       {children}
     </SequenceCard>
   );
 
+  const addBot = (
+    <Box direction="Column" gap="400">
+      <Text size="T300" priority="300">
+        Set up a bot to keep an eye on something for you. Each one gets its own room where it posts alerts.
+      </Text>
+      {data && !data.ready && (
+        <Text size="T300" priority="300">
+          Bots aren&apos;t switched on for this server yet.
+        </Text>
+      )}
+      {data && chosen && (
+        <Box direction="Column" gap="300">
+          <Box direction="Column" gap="100">
+            <Text as="label" htmlFor="bots-kind" size="L400">
+              Add a bot
+            </Text>
+            <select id="bots-kind" value={chosen.kind} onChange={(e) => setKind(e.currentTarget.value)} style={selectStyle}>
+              {data.catalog.map((b) => (
+                <option style={optionStyle} key={b.kind} value={b.kind}>
+                  {b.name}
+                  {b.available ? '' : ' (not available)'}
+                </option>
+              ))}
+            </select>
+            <Text size="T200" priority="300">
+              {chosen.description}
+            </Text>
+          </Box>
+          {!chosen.available && (
+            <Text size="T300" priority="300">
+              This bot isn&apos;t set up on this server yet.
+            </Text>
+          )}
+          {chosen.available && full && (
+            <Text size="T300" priority="300">
+              You have {data.max_per_user} bots, the most allowed. Delete one to add another.
+            </Text>
+          )}
+          {chosen.available && !full && (
+            <SetupForm
+              key={chosen.kind}
+              bot={chosen}
+              onDone={(t) => {
+                refresh();
+                navigateRoom(t.room_id);
+              }}
+            />
+          )}
+        </Box>
+      )}
+    </Box>
+  );
+
+  const lists = (
+    <Box direction="Column" gap="500">
+      {error && (
+        <Text size="T300" style={{ color: color.Critical.Main }}>
+          {error}
+        </Text>
+      )}
+      {!data && !error && <Spinner />}
+      {data && (
+        <Box direction="Column" gap="200">
+          <Text size="L400">
+            Your bots ({data.mine.length}/{data.max_per_user})
+          </Text>
+          {card(
+            data.mine.length === 0 ? (
+              <Text size="T300" priority="300" style={{ padding: `${config.space.S200} 0` }}>
+                You haven&apos;t set up any bots yet. Pick one {mobile ? 'above' : 'on the left'} to start.
+              </Text>
+            ) : (
+              data.mine.map((t) => <MyTrackerRow key={t.id} t={t} onChanged={refresh} />)
+            )
+          )}
+        </Box>
+      )}
+      {data && data.shared.length > 0 && (
+        <Box direction="Column" gap="200">
+          <Text size="L400">Shared by others</Text>
+          {card(data.shared.map((t) => <SharedTrackerRow key={t.id} t={t} />))}
+        </Box>
+      )}
+    </Box>
+  );
+
   return (
-    <Page>
-      <Box grow="Yes">
-        <Scroll hideTrack visibility="Hover">
-          <PageContent>
-            <PageContentCenter>
-              <PageHeroSection>
-                <Box direction="Column" gap="600">
-                  <PageHero
-                    icon={<Icon size="600" src={Icons.Terminal} />}
-                    title="Bots"
-                    subTitle="Set up a bot to keep an eye on something for you. Each one gets its own room where it posts alerts."
-                  />
-                  {error && (
-                    <Text size="T300" style={{ color: color.Critical.Main }}>
-                      {error}
-                    </Text>
-                  )}
-                  {!data && !error && <Spinner />}
-                  {data && !data.ready && (
-                    <Text size="T300" priority="300">
-                      Bots aren&apos;t switched on for this server yet.
-                    </Text>
-                  )}
-
-                  {data && (
-                    <Box direction="Column" gap="200">
-                      <Text size="L400">Add a bot</Text>
-                      {data.catalog.map((bot) => (
-                        <React.Fragment key={bot.kind}>
-                        {card(
-                          <Box direction="Column" gap="300" style={{ padding: `${config.space.S200} 0` }}>
-                            <Box alignItems="Center" gap="300">
-                              <Box grow="Yes" direction="Column">
-                                <Text size="T400">
-                                  <b>{bot.name}</b>
-                                </Text>
-                                <Text size="T200" priority="300">
-                                  {bot.description}
-                                </Text>
-                              </Box>
-                              {setup?.kind !== bot.kind && (
-                                <Button
-                                  size="300"
-                                  radii="300"
-                                  variant="Primary"
-                                  disabled={!bot.available || data.mine.length >= data.max_per_user}
-                                  onClick={() => setSetup(bot)}
-                                >
-                                  <Text size="B300">{bot.available ? 'Set up' : 'Not available'}</Text>
-                                </Button>
-                              )}
-                            </Box>
-                            {setup?.kind === bot.kind && (
-                              <SetupForm
-                                bot={bot}
-                                onCancel={() => setSetup(undefined)}
-                                onDone={(t) => {
-                                  setSetup(undefined);
-                                  refresh();
-                                  navigateRoom(t.room_id);
-                                }}
-                              />
-                            )}
-                          </Box>
-                        )}
-                        </React.Fragment>
-                      ))}
-                    </Box>
-                  )}
-
-                  {data && (
-                    <Box direction="Column" gap="200">
-                      <Text size="L400">
-                        Your bots ({data.mine.length}/{data.max_per_user})
-                      </Text>
-                      {card(
-                        data.mine.length === 0 ? (
-                          <Text size="T300" priority="300" style={{ padding: `${config.space.S200} 0` }}>
-                            You haven&apos;t set up any bots yet.
-                          </Text>
-                        ) : (
-                          data.mine.map((t) => <MyTrackerRow key={t.id} t={t} onChanged={refresh} />)
-                        )
-                      )}
-                    </Box>
-                  )}
-
-                  {data && data.shared.length > 0 && (
-                    <Box direction="Column" gap="200">
-                      <Text size="L400">Shared by others</Text>
-                      {card(data.shared.map((t) => <SharedTrackerRow key={t.id} t={t} />))}
-                    </Box>
-                  )}
-                </Box>
-              </PageHeroSection>
-            </PageContentCenter>
-          </PageContent>
-        </Scroll>
-      </Box>
-    </Page>
+    <SpearSidePage icon={Icons.Terminal} title="Bots" side={addBot}>
+      {lists}
+    </SpearSidePage>
   );
 }

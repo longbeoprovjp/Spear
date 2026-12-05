@@ -1,0 +1,104 @@
+diff --git a/src/app/pages/client/ClientNonUIFeatures.tsx b/src/app/pages/client/ClientNonUIFeatures.tsx
+index ce952bf..f29e484 100644
+--- a/src/app/pages/client/ClientNonUIFeatures.tsx
++++ b/src/app/pages/client/ClientNonUIFeatures.tsx
+@@ -1,4 +1,4 @@
+-import { useAtomValue } from 'jotai';
++import { useAtomValue, useSetAtom } from 'jotai';
+ import React, { ReactNode, useCallback, useEffect, useRef } from 'react';
+ import { useNavigate } from 'react-router-dom';
+ import { RoomEvent, RoomEventHandlerMap } from 'matrix-js-sdk';
+@@ -26,6 +26,13 @@ import { getMxIdLocalPart, mxcUrlToHttp } from '../../utils/matrix';
+ import { useSelectedRoom } from '../../hooks/router/useSelectedRoom';
+ import { useInboxNotificationsSelected } from '../../hooks/router/useInbox';
+ import { useMediaAuthentication } from '../../hooks/useMediaAuthentication';
++import { SpearAutoJoin } from './SpearAutoJoin';
++import { SpearLinkGuard } from './SpearLinkGuard';
++import { buildPopup, SpearPopups, spearPopupsAtom } from './SpearPopups';
++import { SpearPushOpen } from './SpearPushOpen';
++import { SpearPresence } from './SpearPresence';
++import { SpearWatchCleanup } from './SpearWatchCleanup';
++import { playSynthSound } from '../../plugins/spear/notifySound';
+ 
+ function SystemEmojiFeature() {
+   const [twitterEmoji] = useSetting(settingsAtom, 'twitterEmoji');
+@@ -128,6 +135,9 @@ function InviteNotifications() {
+   );
+ }
+ 
++// Spear: events already given one chance to decrypt before deciding whether to notify.
++const decryptRetried = new WeakSet<object>();
++
+ function MessageNotifications() {
+   const audioRef = useRef<HTMLAudioElement>(null);
+   const notifRef = useRef<Notification>();
+@@ -136,6 +146,11 @@ function MessageNotifications() {
+   const useAuthentication = useMediaAuthentication();
+   const [showNotifications] = useSetting(settingsAtom, 'showNotifications');
+   const [notificationSound] = useSetting(settingsAtom, 'isNotificationSounds');
++  // Spear: in-app popups and the chosen sound.
++  const [popupPosition] = useSetting(settingsAtom, 'spearPopupPosition');
++  const [popupPreview] = useSetting(settingsAtom, 'spearPopupPreview');
++  const [spearSound] = useSetting(settingsAtom, 'spearSound');
++  const setPopups = useSetAtom(spearPopupsAtom);
+ 
+   const navigate = useNavigate();
+   const notificationSelected = useInboxNotificationsSelected();
+@@ -186,6 +201,16 @@ function MessageNotifications() {
+       data
+     ) => {
+       if (mx.getSyncState() !== 'SYNCING') return;
++      // Spear: watch-room sync events (io.spear.watch) are encrypted like messages; decrypt
++      // first so play/pause clicks never chime or pop up.
++      if (mEvent.getType() === 'm.room.encrypted' && !decryptRetried.has(mEvent)) {
++        decryptRetried.add(mEvent);
++        mx.decryptEventIfNeeded(mEvent)
++          .catch(() => undefined)
++          .then(() => handleTimelineEvent(mEvent, room, toStartOfTimeline, removed, data));
++        return;
++      }
++      if (mEvent.getType().startsWith('io.spear.')) return;
+       if (document.hasFocus() && (selectedRoomId === room?.roomId || notificationSelected)) return;
+       if (
+         !room ||
+@@ -226,8 +251,15 @@ function MessageNotifications() {
+         });
+       }
+ 
++      // Spear: popup while Spear is on screen (the desktop notification covers other times).
++      if (popupPosition !== 'off' && document.visibilityState === 'visible') {
++        buildPopup(mx, room, mEvent, popupPreview, useAuthentication).then((popup) => {
++          if (popup) setPopups((list) => [...list.filter((p) => p.id !== popup.id), popup].slice(-3));
++        });
++      }
++
+       if (notificationSound) {
+-        playSound();
++        if (!playSynthSound(spearSound)) playSound();
+       }
+     };
+     mx.on(RoomEvent.Timeline, handleTimelineEvent);
+@@ -243,6 +275,10 @@ function MessageNotifications() {
+     notify,
+     selectedRoomId,
+     useAuthentication,
++    popupPosition,
++    popupPreview,
++    spearSound,
++    setPopups,
+   ]);
+ 
+   return (
+@@ -265,6 +301,12 @@ export function ClientNonUIFeatures({ children }: ClientNonUIFeaturesProps) {
+       <FaviconUpdater />
+       <InviteNotifications />
+       <MessageNotifications />
++      <SpearAutoJoin />
++      <SpearLinkGuard />
++      <SpearPopups />
++      <SpearPushOpen />
++      <SpearPresence />
++      <SpearWatchCleanup />
+       {children}
+     </>
+   );
