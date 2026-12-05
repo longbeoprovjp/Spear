@@ -1,16 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Spear">
-  <rect width="512" height="512" rx="112" fill="#ffffff"/>
-  <!-- speed lines trailing behind (up and to the right): the spear flies left, toward you -->
-  <g stroke="#000000" stroke-linecap="round" fill="none">
-    <path d="M300 214 L452 123" stroke-width="7"/>
-    <path d="M262 318 L420 224" stroke-width="9"/>
-    <path d="M330 300 L468 218" stroke-width="5"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b2b30"/>
+      <stop offset="1" stop-color="#18181b"/>
+    </linearGradient>
+    <linearGradient id="blade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".45" stop-color="#d4d6da"/>
+      <stop offset=".55" stop-color="#9ea2a8"/>
+      <stop offset="1" stop-color="#6c7077"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9a9ea4"/>
+      <stop offset="1" stop-color="#3b3e43"/>
+    </linearGradient>
+    <linearGradient id="shaft" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3a3a"/>
+      <stop offset=".35" stop-color="#141414"/>
+      <stop offset="1" stop-color="#050505"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- the spear, drawn pointing right, then turned to point up and to the right -->
+  <g transform="translate(256 256) rotate(-45) translate(-24 0)">
+    <rect x="-190" y="-11" width="270" height="22" rx="11" fill="url(#shaft)" stroke="#5c5c62" stroke-width="2.5"/>
+    <rect x="-206" y="-15" width="26" height="30" rx="8" fill="url(#metal)"/>
+    <path d="M70 -15 H108 L116 -10 V10 L108 15 H70 Z" fill="url(#metal)"/>
+    <path d="M82 -15 V15 M94 -15 V15" stroke="#2b2d31" stroke-width="4"/>
+    <path d="M108 0 C148 -38 206 -32 256 0 C206 32 148 38 108 0 Z" fill="url(#blade)" stroke="#4a4e54" stroke-width="3"/>
+    <path d="M118 0 H246" stroke="#ffffff" stroke-opacity=".75" stroke-width="3" stroke-linecap="round"/>
   </g>
-  <!-- shaft: thick near you, thin far away -->
-  <path d="M210 290 L196 264 L446 124 L452 134 Z" fill="#000000" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
-  <!-- binding where the blade meets the shaft -->
-  <path d="M183 270 L205 257 L221 286 L199 299 Z" fill="#000000" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
-  <!-- blade: white with a black outline, big and close, pointing left-down -->
-  <path d="M44 372 Q66 323 106 285 Q149 271 191 271 L201 289 Q182 326 149 357 Q98 375 44 372 Z" fill="#ffffff" stroke="#000000" stroke-width="12" stroke-linejoin="round"/>
-  <path d="M60 362 L188 284" stroke="#000000" stroke-width="5" stroke-linecap="round"/>
 </svg>
