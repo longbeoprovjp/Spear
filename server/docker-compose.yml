@@ -107,9 +107,10 @@ services:
       # (steamcommunity.com/dev/apikey). Either empty = that bot is off.
       SPEAR_STEAMBOT_TOKEN: ${SPEAR_STEAMBOT_TOKEN:-}
       SPEAR_STEAM_KEY: ${SPEAR_STEAM_KEY:-}
-      # Where the bot says a game server came online or went offline. Unset = the general
-      # chat; set it empty in .env to turn the messages off.
-      SPEAR_GAMES_ROOM: ${SPEAR_GAMES_ROOM-#general:${SPEAR_HOST}}
+      # Where the bot says a game server came online or went offline. Unset = the games room
+      # (#games, which the web app sets up for the first admin); set it empty in .env to turn
+      # the messages off.
+      SPEAR_GAMES_ROOM: ${SPEAR_GAMES_ROOM-#games:${SPEAR_HOST}}
       # Watch Together cleanup: token of a server-admin bot account that deletes watch rooms
       # once everyone has left the call (api/src/watch.rs). Empty = rooms are kept.
       SPEAR_WATCHBOT_TOKEN: ${SPEAR_WATCHBOT_TOKEN:-}

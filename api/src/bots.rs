@@ -181,16 +181,16 @@ pub struct Bots {
     /// For links people type in (web page bot): public addresses only, see web.rs.
     pub web: reqwest::Client,
     /// Room (address or id) where the bot says when a game server comes up or goes down:
-    /// SPEAR_GAMES_ROOM, default the general chat. None = off.
+    /// SPEAR_GAMES_ROOM, default the games room (#games, set up by the web app). None = off.
     games_room: Option<String>,
     file: PathBuf,
     store: Mutex<Store>,
 }
 
-/// SPEAR_GAMES_ROOM: unset = the general chat, empty = off.
+/// SPEAR_GAMES_ROOM: unset = the games room, empty = off.
 fn games_room(setting: Option<String>, host: &str) -> Option<String> {
     match setting {
-        None => Some(format!("#general:{host}")),
+        None => Some(format!("#games:{host}")),
         Some(s) => Some(s.trim().to_string()).filter(|s| !s.is_empty()),
     }
 }
@@ -364,8 +364,7 @@ impl Bots {
         }
     }
 
-    /// Posts in the game announcements room (the general chat unless SPEAR_GAMES_ROOM says
-    /// otherwise). The bot joins it first: joining a room it's already in does nothing.
+    /// Posts in the game announcements room (#games unless SPEAR_GAMES_ROOM says otherwise). The bot joins it first: joining a room it's already in does nothing.
     /// `notify`: a normal message (people get notified as for any chat message) rather than a
     /// notice (never notifies).
     pub async fn announce(&self, text: &str, html: &str, notify: bool) {
@@ -692,7 +691,7 @@ mod tests {
 
     #[test]
     fn games_room_setting() {
-        assert_eq!(games_room(None, "chat.example").as_deref(), Some("#general:chat.example"));
+        assert_eq!(games_room(None, "chat.example").as_deref(), Some("#games:chat.example"));
         assert_eq!(games_room(Some(" #games:chat.example ".into()), "chat.example").as_deref(), Some("#games:chat.example"));
         assert_eq!(games_room(Some("".into()), "chat.example"), None);
     }

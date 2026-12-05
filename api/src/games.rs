@@ -224,7 +224,7 @@ fn announcement(game: &str, change: &Change, by: Option<&str>) -> (String, Strin
     }
 }
 
-/// Watches the game servers and posts in chat when one comes up or goes down (including crashes
+/// Watches the game servers and posts in the games room when one comes up or goes down (including crashes
 /// and servers stopped outside the Games page). "Online" is a normal message, so people get
 /// notified as for any chat message; "offline" is a quiet notice.
 pub fn spawn(app: Arc<AppState>) {
