@@ -1,8 +1,8 @@
 diff --git a/src/app/features/settings/about/About.tsx b/src/app/features/settings/about/About.tsx
-index d3dcde9..93ce1b7 100644
+index d3dcde9..ca266f1 100644
 --- a/src/app/features/settings/about/About.tsx
 +++ b/src/app/features/settings/about/About.tsx
-@@ -39,16 +39,17 @@ export function About({ requestClose }: AboutProps) {
+@@ -39,22 +39,30 @@ export function About({ requestClose }: AboutProps) {
                    <img
                      style={{ width: toRem(60), height: toRem(60) }}
                      src={CinnySVG}
@@ -19,7 +19,21 @@ index d3dcde9..93ce1b7 100644
                      </Box>
 -                    <Text>Yet another matrix client.</Text>
 +                    {/* Spear: rebranded fork; Cinny is AGPL-3.0, keep this credit. */}
-+                    <Text>Based on Cinny, the Matrix client by Ajay Bura and contributors.</Text>
++                    <Text>
++                      Based on{' '}
++                      <a href="https://github.com/cinnyapp/cinny" rel="noreferrer noopener" target="_blank">
++                        Cinny
++                      </a>
++                      , the Matrix client by Ajay Bura and contributors.
++                    </Text>
                    </Box>
  
                    <Box gap="200" wrap="Wrap">
++                    {/* Spear: the code this server runs (AGPL: users get the source), not upstream Cinny's. */}
+                     <Button
+                       as="a"
+-                      href="https://github.com/cinnyapp/cinny"
++                      href="https://github.com/longbeoprovjp/Spear"
+                       rel="noreferrer noopener"
+                       target="_blank"
+                       variant="Secondary"

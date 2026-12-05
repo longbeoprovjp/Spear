@@ -15,13 +15,17 @@ client, forked here), [Element Call](https://github.com/element-hq/element-call)
 
 <p align="center"><img src="assets/screenshots/chat.jpg" alt="A text channel: messages, a shared picture with reactions, a reply, and the member list" width="900"></p>
 
-| Voice call | Gallery |
+| Voice call | Public rooms |
 |---|---|
-| ![Four people in a voice room, cameras off](assets/screenshots/voice-call.jpg) | ![Gallery page: every picture shared in the channels](assets/screenshots/gallery.jpg) |
-| **Soundboard** | **Game servers** |
-| ![Soundboard page with three clips](assets/screenshots/soundboard.jpg) | ![Game Servers page: Luanti and Minecraft](assets/screenshots/games.jpg) |
+| ![Four people in a voice room, cameras off](assets/screenshots/voice-call.jpg) | ![Explore Community: the server's public rooms and spaces, each with View](assets/screenshots/explore.jpg) |
+| **Gallery** | **Soundboard** |
+| ![Gallery page: every picture shared in the channels, with filters](assets/screenshots/gallery.jpg) | ![Soundboard page with four clips](assets/screenshots/soundboard.jpg) |
+| **Game servers** | **Bots** |
+| ![Game Servers page: Minecraft, Terraria and Valheim tiles with Start buttons](assets/screenshots/games.jpg) | ![Bots page: add a web page watcher, and a bot someone shared](assets/screenshots/bots.jpg) |
 
 <p align="center"><img src="assets/screenshots/phone.jpg" alt="The same channel on a phone" width="300"></p>
+
+Screenshots come from a throwaway demo server with made-up people and drawn pictures.
 
 ## Documentation
 

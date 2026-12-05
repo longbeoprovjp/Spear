@@ -1,19 +1,91 @@
 diff --git a/src/app/pages/client/WelcomePage.tsx b/src/app/pages/client/WelcomePage.tsx
-index 6a25392..1e2354e 100644
+index 6a25392..e100614 100644
 --- a/src/app/pages/client/WelcomePage.tsx
 +++ b/src/app/pages/client/WelcomePage.tsx
-@@ -14,11 +14,11 @@ export function WelcomePage() {
+@@ -1,9 +1,24 @@
+ import React from 'react';
++import { useNavigate } from 'react-router-dom';
+ import { Box, Button, Icon, Icons, Text, config, toRem } from 'folds';
+ import { Page, PageHero, PageHeroSection } from '../../components/page';
+-import CinnySVG from '../../../../public/res/svg/cinny.svg';
++import { useMatrixClient } from '../../hooks/useMatrixClient';
++import { useRoomNavigate } from '../../hooks/useRoomNavigate';
++import { getCanonicalAliasRoomId } from '../../utils/matrix';
++import { getExplorePath } from '../pathUtils';
++import { generalAlias } from './SpearGeneralRoom';
+ 
++// Spear: what you see on start-up and when no room is open. Upstream Cinny shows its logo, version,
++// Source Code and Support buttons here; the source link people are owed (AGPL) is in Settings → About.
+ export function WelcomePage() {
++  const mx = useMatrixClient();
++  const navigate = useNavigate();
++  const { navigateRoom } = useRoomNavigate();
++  const domain = mx.getDomain();
++  const generalId = domain ? getCanonicalAliasRoomId(mx, generalAlias(domain)) : undefined;
++  const general = generalId ? mx.getRoom(generalId) : null;
++  const inGeneral = general?.getMyMembership() === 'join';
++
+   return (
+     <Page>
+       <Box
+@@ -14,44 +29,29 @@ export function WelcomePage() {
        >
          <PageHeroSection>
            <PageHero
 -            icon={<img width="70" height="70" src={CinnySVG} alt="Cinny Logo" />}
 -            title="Welcome to Cinny"
-+            icon={<img width="70" height="70" src={CinnySVG} alt="Spear logo" />}
-+            title="Welcome to Spear"
-             subTitle={
-               <span>
+-            subTitle={
+-              <span>
 -                Yet another matrix client.{' '}
-+                Based on Cinny{' '}
-                 <a
-                   href="https://github.com/cinnyapp/cinny/releases"
-                   target="_blank"
+-                <a
+-                  href="https://github.com/cinnyapp/cinny/releases"
+-                  target="_blank"
+-                  rel="noreferrer noopener"
+-                >
+-                  v4.12.8
+-                </a>
+-              </span>
+-            }
++            icon={<Icon size="600" src={Icons.Message} />}
++            title="Welcome to Spear"
++            subTitle="Pick a room or a space on the left to start chatting."
+           >
+             <Box justifyContent="Center">
+               <Box grow="Yes" style={{ maxWidth: toRem(300) }} direction="Column" gap="300">
++                {inGeneral && general && (
++                  <Button
++                    onClick={() => navigateRoom(general.roomId)}
++                    before={<Icon size="200" src={Icons.Hash} />}
++                  >
++                    <Text as="span" size="B400" truncate>
++                      Open general chat
++                    </Text>
++                  </Button>
++                )}
+                 <Button
+-                  as="a"
+-                  href="https://github.com/cinnyapp/cinny"
+-                  target="_blank"
+-                  rel="noreferrer noopener"
+-                  before={<Icon size="200" src={Icons.Code} />}
+-                >
+-                  <Text as="span" size="B400" truncate>
+-                    Source Code
+-                  </Text>
+-                </Button>
+-                <Button
+-                  as="a"
+-                  href="https://cinny.in/#sponsor"
+-                  target="_blank"
+-                  rel="noreferrer noopener"
++                  onClick={() => navigate(getExplorePath())}
+                   fill="Soft"
+-                  before={<Icon size="200" src={Icons.Heart} />}
++                  before={<Icon size="200" src={Icons.Explore} />}
+                 >
+                   <Text as="span" size="B400" truncate>
+-                    Support
++                    Find more rooms
+                   </Text>
+                 </Button>
+               </Box>
