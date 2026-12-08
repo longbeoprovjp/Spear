@@ -81,3 +81,5 @@ Same layout as `client/`: [`UPSTREAM`](../element-call/UPSTREAM), new files, and
 | [`spearScreenShare.ts`](../element-call/src/livekit/spearScreenShare.ts) | Screen-share resolution, frame rate, codec, bitrate and simulcast layers |
 | [`spearSoundboard.ts`](../element-call/src/livekit/spearSoundboard.ts) | Publishes soundboard clips as an extra encrypted audio track |
 | [`SpearStreamStats.tsx`](../element-call/src/tile/SpearStreamStats.tsx) | The stats overlay on screen-share tiles |
+| [`spearNoiseFilter.ts`](../element-call/src/livekit/spearNoiseFilter.ts) | Microphone noise filter: RNNoise, the browser's filter, or off |
+| [`SpearNoiseFilterSelection.tsx`](../element-call/src/settings/SpearNoiseFilterSelection.tsx) | The Noise filter choice in the call's Settings → Audio |

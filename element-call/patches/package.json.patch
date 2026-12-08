@@ -1,0 +1,12 @@
+diff --git a/package.json b/package.json
+index c038e03..2cd2257 100644
+--- a/package.json
++++ b/package.json
+@@ -59,6 +59,7 @@
+     "@radix-ui/react-slider": "^1.1.2",
+     "@radix-ui/react-visually-hidden": "^1.0.3",
+     "@react-spring/web": "^10.0.0",
++    "@sapphi-red/web-noise-suppressor": "0.4.2",
+     "@sentry/react": "^8.0.0",
+     "@sentry/vite-plugin": "^3.0.0",
+     "@storybook/addon-docs": "^10.3.6",

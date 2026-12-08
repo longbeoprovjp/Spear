@@ -1,0 +1,21 @@
+diff --git a/src/settings/SettingsModal.tsx b/src/settings/SettingsModal.tsx
+index 4eb1efd..fd7c1da 100644
+--- a/src/settings/SettingsModal.tsx
++++ b/src/settings/SettingsModal.tsx
+@@ -28,6 +28,7 @@ import {
+ import { PreferencesSettingsTab } from "./PreferencesSettingsTab";
+ import { Slider } from "../Slider";
+ import { DeviceSelection } from "./DeviceSelection";
++import { SpearNoiseFilterSelection } from "./SpearNoiseFilterSelection";
+ import { useTrackProcessor } from "../livekit/TrackProcessorContext";
+ import { DeveloperSettingsTab } from "./DeveloperSettingsTab";
+ import { FieldRow, InputField } from "../input/Input";
+@@ -133,6 +134,8 @@ export const SettingsModal: FC<Props> = ({
+               }
+             />
+           )}
++          {/* Spear: noise filter for your microphone */}
++          <SpearNoiseFilterSelection />
+           {iosDeviceMenu && controlledAudioDevices && (
+             <Button
+               onClick={(e): void => {

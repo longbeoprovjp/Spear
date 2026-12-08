@@ -1,0 +1,33 @@
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index a4a34e0..de58d8c 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -75,6 +75,9 @@ importers:
+       '@react-spring/web':
+         specifier: ^10.0.0
+         version: 10.1.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
++      '@sapphi-red/web-noise-suppressor':
++        specifier: 0.4.2
++        version: 0.4.2
+       '@sentry/react':
+         specifier: ^8.0.0
+         version: 8.55.2(react@19.2.6)
+@@ -2961,6 +2964,9 @@ packages:
+   '@rtsao/scc@1.1.0':
+     resolution: {integrity: sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==}
+ 
++  '@sapphi-red/web-noise-suppressor@0.4.2':
++    resolution: {integrity: sha512-1JXsxjW3nJpLo4Kndk2IupmSlEFNOC2qvUPKt/U4F65UFoERoBAMJF3RKinmTC2jyCfeHQWkVBO3VZDTfPWDPg==}
++
+   '@sentry-internal/browser-utils@8.55.2':
+     resolution: {integrity: sha512-GnKod+gL/Y+1FUM/RGV8q6le1CoyiGbT40MitEK7eVwWe+bfTRq1gN7ioupyHFMUg1RlQkDQ4/sENmio/uow5A==}
+     engines: {node: '>=14.18'}
+@@ -9823,6 +9829,8 @@ snapshots:
+ 
+   '@rtsao/scc@1.1.0': {}
+ 
++  '@sapphi-red/web-noise-suppressor@0.4.2': {}
++
+   '@sentry-internal/browser-utils@8.55.2':
+     dependencies:
+       '@sentry/core': 8.55.2

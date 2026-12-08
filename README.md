@@ -62,6 +62,9 @@ client, forked here), [Element Call](https://github.com/element-hq/element-call)
   [lk-jwt-service](https://github.com/element-hq/lk-jwt-service), [Caddy](https://caddyserver.com) (Apache-2.0)
   with [caddy-dns/duckdns](https://github.com/caddy-dns/duckdns) and
   [mholt/caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) (Apache-2.0).
+- Noise filter: [web-noise-suppressor](https://github.com/sapphi-red/web-noise-suppressor) (MIT), using
+  [RNNoise](https://github.com/xiph/rnnoise) (BSD-3-Clause) built by
+  [rnnoise-wasm](https://github.com/shiguredo/rnnoise-wasm) (Apache-2.0).
 - Phishing lists: [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) (MIT) and the
   [OpenPhish community feed](https://openphish.com) (non-commercial use).
 

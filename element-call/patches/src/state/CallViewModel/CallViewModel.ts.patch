@@ -1,0 +1,22 @@
+diff --git a/src/state/CallViewModel/CallViewModel.ts b/src/state/CallViewModel/CallViewModel.ts
+index 2bbf6f4..40f9a4c 100644
+--- a/src/state/CallViewModel/CallViewModel.ts
++++ b/src/state/CallViewModel/CallViewModel.ts
+@@ -85,6 +85,7 @@ import { E2eeType } from "../../e2ee/e2eeType";
+ import { MatrixKeyProvider } from "../../e2ee/matrixKeyProvider";
+ import { type MuteStates } from "../MuteStates";
+ import { getUrlParams, HeaderStyle } from "../../UrlParams";
++import { browserNoiseSuppression } from "../../livekit/spearNoiseFilter";
+ import { type ProcessorState } from "../../livekit/TrackProcessorContext";
+ import { ElementWidgetActions, widget } from "../../widget";
+ import {
+@@ -496,7 +497,8 @@ export function createCallViewModel$(
+       getUrlParams().controlledAudioDevices,
+       options.livekitRoomFactory,
+       getUrlParams().echoCancellation,
+-      getUrlParams().noiseSuppression,
++      // Spear: off when our noise filter is set to Strong or Off (livekit/spearNoiseFilter.ts).
++      browserNoiseSuppression(),
+     );
+ 
+   const connectionManager = createConnectionManager$({
