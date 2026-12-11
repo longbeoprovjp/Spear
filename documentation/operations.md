@@ -31,9 +31,12 @@ bot trackers and `.env` into `~/spear-backups`, keeps the newest `KEEP` of each,
 [`offsite-backup.sh`](../server/offsite-backup.sh), which encrypts new archives with age and uploads them with rsync.
 
 ```cron
-30 4 * * 0 cd $HOME/Spear/server && KEEP=4 ./backup.sh >> $HOME/spear-backups/backup.log 2>&1
+30 2 * * 0 cd $HOME/Spear/server && KEEP=3 ./backup.sh >> $HOME/spear-backups/backup.log 2>&1
 ```
 
+- Every run is noted in `~/spear-backups/backup.log`, also when you run `./backup.sh` by hand (it copies its
+  output there unless cron already does), and a run that stops partway ends with a `backup FAILED` line.
+  Monitoring can read that log.
 - Use a dedicated SSH key restricted on the receiving machine to write-only uploads (`rrsync -wo` in its
   `authorized_keys`), so a compromised server can't read or delete old backups. Prune old files on the receiver.
 - Keep the age **private** key off the server, and keep a second copy of it somewhere safe. Without it the

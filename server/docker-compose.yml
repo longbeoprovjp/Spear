@@ -18,7 +18,7 @@ services:
 
   # Matrix homeserver: accounts, servers (spaces), channels (rooms), E2EE messages.
   continuwuity:
-    image: ghcr.io/continuwuity/continuwuity:v26.9.4
+    image: ghcr.io/continuwuity/continuwuity:v26.11.1
     network_mode: host
     environment:
       # Permanent: user IDs become @name:<SPEAR_HOST>. Changing it later means wiping the database.

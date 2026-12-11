@@ -1,0 +1,59 @@
+diff --git a/src/app/pages/client/sidebar/SettingsTab.tsx b/src/app/pages/client/sidebar/SettingsTab.tsx
+index bb21218..202fe22 100644
+--- a/src/app/pages/client/sidebar/SettingsTab.tsx
++++ b/src/app/pages/client/sidebar/SettingsTab.tsx
+@@ -1,4 +1,5 @@
+-import React, { useState } from 'react';
++import React, { useCallback, useState } from 'react';
++import { isKeyHotkey } from 'is-hotkey';
+ import { Text } from 'folds';
+ import { SidebarItem, SidebarItemTooltip, SidebarAvatar } from '../../../components/sidebar';
+ import { UserAvatar } from '../../../components/user-avatar';
+@@ -6,7 +7,8 @@ import { useMatrixClient } from '../../../hooks/useMatrixClient';
+ import { getMxIdLocalPart, mxcUrlToHttp } from '../../../utils/matrix';
+ import { nameInitials } from '../../../utils/common';
+ import { useMediaAuthentication } from '../../../hooks/useMediaAuthentication';
+-import { Settings } from '../../../features/settings';
++import { Settings, SettingsPages } from '../../../features/settings';
++import { useKeyDown } from '../../../hooks/useKeyDown';
+ import { useUserProfile } from '../../../hooks/useUserProfile';
+ import { Modal500 } from '../../../components/Modal500';
+ 
+@@ -17,13 +19,27 @@ export function SettingsTab() {
+   const profile = useUserProfile(userId);
+ 
+   const [settings, setSettings] = useState(false);
++  // Spear: which page to open on; Ctrl+/ (Cmd+/ on a Mac) opens Keyboard Shortcuts, or closes Settings.
++  const [page, setPage] = useState<SettingsPages>();
++  useKeyDown(
++    window,
++    useCallback((evt: KeyboardEvent) => {
++      if (!isKeyHotkey('mod+/', evt)) return;
++      evt.preventDefault();
++      setPage(SettingsPages.ShortcutsPage);
++      setSettings((open) => !open);
++    }, [])
++  );
+ 
+   const displayName = profile.displayName ?? getMxIdLocalPart(userId) ?? userId;
+   const avatarUrl = profile.avatarUrl
+     ? mxcUrlToHttp(mx, profile.avatarUrl, useAuthentication, 96, 96, 'crop') ?? undefined
+     : undefined;
+ 
+-  const openSettings = () => setSettings(true);
++  const openSettings = () => {
++    setPage(undefined);
++    setSettings(true);
++  };
+   const closeSettings = () => setSettings(false);
+ 
+   return (
+@@ -41,7 +57,7 @@ export function SettingsTab() {
+       </SidebarItemTooltip>
+       {settings && (
+         <Modal500 requestClose={closeSettings}>
+-          <Settings requestClose={closeSettings} />
++          <Settings initialPage={page} requestClose={closeSettings} />
+         </Modal500>
+       )}
+     </SidebarItem>

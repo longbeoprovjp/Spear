@@ -1,17 +1,18 @@
 diff --git a/src/app/features/call/CallControls.tsx b/src/app/features/call/CallControls.tsx
-index 469b47a..1a5cf98 100644
+index 469b47a..743e1e4 100644
 --- a/src/app/features/call/CallControls.tsx
 +++ b/src/app/features/call/CallControls.tsx
-@@ -29,6 +29,8 @@ import { CallEmbed, useCallControlState } from '../../plugins/call';
+@@ -29,6 +29,9 @@ import { CallEmbed, useCallControlState } from '../../plugins/call';
  import { useResizeObserver } from '../../hooks/useResizeObserver';
  import { stopPropagation } from '../../utils/keyboard';
  import { AsyncStatus, useAsyncCallback } from '../../hooks/useAsyncCallback';
 +import { SoundboardButton } from './SoundboardButton';
++import { PlayTogetherButton } from './PlayTogetherButton';
 +import { StreamStatsSwitch } from './StreamStatsSwitch';
  
  type CallControlsProps = {
    callEmbed: CallEmbed;
-@@ -110,12 +112,16 @@ export function CallControls({ callEmbed }: CallControlsProps) {
+@@ -110,12 +113,18 @@ export function CallControls({ callEmbed }: CallControlsProps) {
                enabled={screenshare}
                onToggle={() => callEmbed.control.toggleScreenshare()}
              />
@@ -25,6 +26,8 @@ index 469b47a..1a5cf98 100644
              <ChatButton />
 +            {/* Spear: soundboard */}
 +            <SoundboardButton callEmbed={callEmbed} />
++            {/* Spear: Play together games */}
++            <PlayTogetherButton />
              <PopOut
                anchor={cords}
                position="Top"

@@ -1,5 +1,5 @@
 diff --git a/src/app/features/settings/Settings.tsx b/src/app/features/settings/Settings.tsx
-index 5e1a20f..c6c093b 100644
+index 5e1a20f..44cf799 100644
 --- a/src/app/features/settings/Settings.tsx
 +++ b/src/app/features/settings/Settings.tsx
 @@ -1,4 +1,4 @@
@@ -8,25 +8,28 @@ index 5e1a20f..c6c093b 100644
  import {
    Avatar,
    Box,
-@@ -30,6 +30,8 @@ import { Devices } from './devices';
+@@ -30,6 +30,9 @@ import { Devices } from './devices';
  import { EmojisStickers } from './emojis-stickers';
  import { DeveloperTools } from './developer-tools';
  import { About } from './about';
 +import { Security } from './security';
++import { Shortcuts } from './shortcuts';
 +import { isSpearAdmin } from '../../plugins/spear/api';
  import { UseStateProvider } from '../../components/UseStateProvider';
  import { stopPropagation } from '../../utils/keyboard';
  import { LogoutDialog } from '../../components/LogoutDialog';
-@@ -42,6 +44,8 @@ export enum SettingsPages {
+@@ -42,6 +45,10 @@ export enum SettingsPages {
    EmojisStickersPage,
    DeveloperToolsPage,
    AboutPage,
 +  // Spear: admins only
 +  SecurityPage,
++  // Spear: keyboard shortcuts cheat sheet
++  ShortcutsPage,
  }
  
  type SettingsMenuItem = {
-@@ -50,7 +54,7 @@ type SettingsMenuItem = {
+@@ -50,7 +57,7 @@ type SettingsMenuItem = {
    icon: IconSrc;
  };
  
@@ -35,10 +38,12 @@ index 5e1a20f..c6c093b 100644
    useMemo(
      () => [
        {
-@@ -83,13 +87,17 @@ const useSettingsMenuItems = (): SettingsMenuItem[] =>
+@@ -83,13 +90,19 @@ const useSettingsMenuItems = (): SettingsMenuItem[] =>
          name: 'Developer Tools',
          icon: Icons.Terminal,
        },
++      // Spear: keyboard shortcuts cheat sheet
++      { page: SettingsPages.ShortcutsPage, name: 'Keyboard Shortcuts', icon: Icons.Alphabet },
 +      // Spear: who tried to log in or scan the server (admins only)
 +      ...(admin
 +        ? [{ page: SettingsPages.SecurityPage, name: 'Security', icon: Icons.Shield }]
@@ -54,7 +59,7 @@ index 5e1a20f..c6c093b 100644
    );
  
  type SettingsProps = {
-@@ -111,7 +119,16 @@ export function Settings({ initialPage, requestClose }: SettingsProps) {
+@@ -111,7 +124,16 @@ export function Settings({ initialPage, requestClose }: SettingsProps) {
      if (initialPage) return initialPage;
      return screenSize === ScreenSize.Mobile ? undefined : SettingsPages.GeneralPage;
    });
@@ -72,10 +77,13 @@ index 5e1a20f..c6c093b 100644
  
    const handlePageRequestClose = () => {
      if (screenSize === ScreenSize.Mobile) {
-@@ -229,6 +246,9 @@ export function Settings({ initialPage, requestClose }: SettingsProps) {
+@@ -229,6 +251,12 @@ export function Settings({ initialPage, requestClose }: SettingsProps) {
          <DeveloperTools requestClose={handlePageRequestClose} />
        )}
        {activePage === SettingsPages.AboutPage && <About requestClose={handlePageRequestClose} />}
++      {activePage === SettingsPages.ShortcutsPage && (
++        <Shortcuts requestClose={handlePageRequestClose} />
++      )}
 +      {activePage === SettingsPages.SecurityPage && (
 +        <Security requestClose={handlePageRequestClose} />
 +      )}

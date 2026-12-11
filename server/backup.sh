@@ -4,8 +4,11 @@
 # continuwuity is stopped for a few seconds so the copy is consistent; anyone online just
 # sees a brief reconnect. Keeps the newest $KEEP backups.
 #
-# Run by hand or nightly from cron, e.g. (crontab -e):
-#   30 4 * * * cd $HOME/Spear/server && ./backup.sh >> $HOME/spear-backups/backup.log 2>&1
+# Run by hand or weekly from cron, e.g. (crontab -e):
+#   30 2 * * 0 cd $HOME/Spear/server && KEEP=3 ./backup.sh >> $HOME/spear-backups/backup.log 2>&1
+# Every run is noted in $BACKUP_DIR/backup.log (for monitoring), however it was
+# started: by cron as above, or by hand / over SSH (copied there and still shown on screen).
+# A run that stops partway ends with a "backup FAILED" line there.
 #
 # Restore (wipes the current database!):
 #   docker compose stop continuwuity
@@ -22,22 +25,36 @@ BACKUP_DIR=${BACKUP_DIR:-$HOME/spear-backups}
 KEEP=${KEEP:-14}
 # Any small image with tar + gzip works; caddy is already pulled for the stack.
 TAR_IMAGE=caddy:2.11.9
+mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+
+# Note this run in the log unless cron already writes our output there (same file = same device:inode).
+LOG=$BACKUP_DIR/backup.log
+touch "$LOG"
+if [[ $(stat -L -c %d:%i "/proc/$$/fd/1" 2>/dev/null) != "$(stat -L -c %d:%i "$LOG")" ]]; then
+  exec > >(tee -a "$LOG") 2>&1
+fi
+
+# On any exit: start the chat server again if we stopped it, and log a failure.
+restart_needed=0
+finish() {
+  local rc=$?
+  if [[ $restart_needed == 1 ]]; then docker compose start continuwuity >/dev/null; fi
+  if [[ $rc != 0 ]]; then echo "$(date -Is) backup FAILED (exit $rc, see the lines above)"; fi
+}
+trap finish EXIT
 
 project=$(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')
 volume="${project}_continuwuity_data"
 stamp=$(date +%Y%m%d-%H%M%S)
-mkdir -p "$BACKUP_DIR"
-chmod 700 "$BACKUP_DIR"
 
 docker volume inspect "$volume" >/dev/null
 
 echo "$(date -Is) backup start ($volume)"
-restart_needed=0
 if [[ -n $(docker compose ps -q --status running continuwuity) ]]; then
   docker compose stop -t 20 continuwuity >/dev/null
   restart_needed=1
 fi
-trap '[[ $restart_needed == 1 ]] && docker compose start continuwuity >/dev/null' EXIT
 
 docker run --rm -v "$volume":/data:ro -v "$BACKUP_DIR":/backup "$TAR_IMAGE" \
   tar czf "/backup/continuwuity-$stamp.tar.gz" -C /data .

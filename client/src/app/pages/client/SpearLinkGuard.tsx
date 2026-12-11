@@ -1,6 +1,7 @@
 // Spear: checks every external link clicked anywhere in Spear (chat, gallery, profiles...)
 // before it opens. Clean links open right away in a new tab; flagged ones show a warning with
 // the reasons, "Go back" and "Open anyway". See plugins/spear/linkSafety.ts.
+// A plain click on a Play together game's link (games/playGames.ts) opens its play page instead.
 import React, { useEffect, useState } from 'react';
 import FocusTrap from 'focus-trap-react';
 import {
@@ -17,7 +18,10 @@ import {
   OverlayCenter,
   Text,
 } from 'folds';
+import { useNavigate } from 'react-router-dom';
 import { useMatrixClient } from '../../hooks/useMatrixClient';
+import { getPlayTogetherPath } from '../pathUtils';
+import { playGameForLink } from './games/playGames';
 import { stopPropagation } from '../../utils/keyboard';
 import {
   checkLinkOnServer,
@@ -32,6 +36,7 @@ const openSafely = (url: string) => {
 
 export function SpearLinkGuard() {
   const mx = useMatrixClient();
+  const navigate = useNavigate();
   const [warning, setWarning] = useState<LinkVerdict>();
 
   useEffect(() => {
@@ -42,6 +47,13 @@ export function SpearLinkGuard() {
       if (!a || !isGuardedLink(a)) return;
       evt.preventDefault();
       evt.stopPropagation();
+
+      const game = playGameForLink(a.href);
+      const plain = evt.button === 0 && !evt.ctrlKey && !evt.metaKey && !evt.shiftKey;
+      if (game?.embed && plain) {
+        navigate(getPlayTogetherPath(game.id, a.href));
+        return;
+      }
 
       const verdict = inspectLink(a.href);
       if (verdict.blocked || verdict.reasons.length > 0) {
@@ -70,7 +82,7 @@ export function SpearLinkGuard() {
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('auxclick', onClick, true);
     };
-  }, [mx]);
+  }, [mx, navigate]);
 
   if (!warning) return null;
   const close = () => setWarning(undefined);

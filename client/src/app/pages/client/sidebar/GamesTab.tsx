@@ -11,7 +11,7 @@ export function GamesTab() {
 
   return (
     <SidebarItem active={selected}>
-      <SidebarItemTooltip tooltip="Game Servers">
+      <SidebarItemTooltip tooltip="Games">
         {(triggerRef) => (
           <SidebarAvatar
             as="button"

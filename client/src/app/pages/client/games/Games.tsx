@@ -3,6 +3,7 @@
 // Layout like Explore Community (SpearSidePage): the title in the dark left column, the games as
 // square picture tiles in the middle (pictures: server/game-pictures). The (i) button on each
 // tile opens a popup with what the game is, store facts and a link to its official page.
+// Above them, Play together: online games from other sites played inside Spear (PlayTogether.tsx).
 import React, { FormEventHandler, useCallback, useEffect, useState } from 'react';
 import {
   Box,
@@ -24,10 +25,13 @@ import {
   toRem,
 } from 'folds';
 import FocusTrap from 'focus-trap-react';
+import { useNavigate } from 'react-router-dom';
 import { stopPropagation } from '../../../utils/keyboard';
 import { SpearSidePage } from '../SpearSidePage';
 import { useMatrixClient } from '../../../hooks/useMatrixClient';
 import { copyToClipboard } from '../../../utils/dom';
+import { getPlayTogetherPath } from '../../pathUtils';
+import { PLAY_GAMES, PlayGame } from './playGames';
 
 type GameStatus =
   | 'stopped'
@@ -70,8 +74,8 @@ const STATUS_LABEL: Record<GameStatus, string> = {
 };
 
 const BUSY: GameStatus[] = ['installing', 'starting', 'stopping'];
-const TITLE = 'Game Servers';
-const SUBTITLE = 'Select a game server to play.';
+const TITLE = 'Games';
+const SUBTITLE = 'Play a game together in Spear, or start one of our game servers.';
 /** Smallest tile width; tiles are square and the grid fits as many as the width allows. */
 const TILE_MIN = toRem(260);
 
@@ -112,7 +116,18 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-function GameInfo({ game, onClose }: { game: Game; onClose: () => void }) {
+type InfoFacts = Pick<Game, 'name' | 'picture' | 'about' | 'link' | 'developer' | 'publisher' | 'released' | 'genres'>;
+
+/** The (i) popup of a game server or a Play together game: what it is, store facts, official link. */
+function InfoPopup({
+  game,
+  onClose,
+  children,
+}: {
+  game: InfoFacts;
+  onClose: () => void;
+  children?: React.ReactNode;
+}) {
   return (
     <Overlay open backdrop={<OverlayBackdrop />}>
       <OverlayCenter>
@@ -170,23 +185,7 @@ function GameInfo({ game, onClose }: { game: Game; onClose: () => void }) {
                 <Fact label="Released" value={game.released} />
                 <Fact label="Genres" value={game.genres.join(', ')} />
               </div>
-              <Box direction="Column" gap="200">
-                <Box alignItems="Center" gap="200">
-                  <Text size="L400" priority="300">
-                    On our server
-                  </Text>
-                  <Chip variant={statusVariant(game.status)} radii="Pill" fill="Soft">
-                    <Text size="T200">{STATUS_LABEL[game.status]}</Text>
-                  </Chip>
-                </Box>
-                {game.description && <Text size="T300">{game.description}</Text>}
-                {/* Like the tile: join details (with any password) only while it's running. */}
-                {game.status === 'running' && game.join && (
-                  <Text size="T300" style={{ wordBreak: 'break-word' }}>
-                    <b>How to join:</b> {game.join}
-                  </Text>
-                )}
-              </Box>
+              {children}
               {game.link && (
                 <Box>
                   <Button
@@ -209,6 +208,30 @@ function GameInfo({ game, onClose }: { game: Game; onClose: () => void }) {
         </FocusTrap>
       </OverlayCenter>
     </Overlay>
+  );
+}
+
+function GameInfo({ game, onClose }: { game: Game; onClose: () => void }) {
+  return (
+    <InfoPopup game={game} onClose={onClose}>
+      <Box direction="Column" gap="200">
+        <Box alignItems="Center" gap="200">
+          <Text size="L400" priority="300">
+            On our server
+          </Text>
+          <Chip variant={statusVariant(game.status)} radii="Pill" fill="Soft">
+            <Text size="T200">{STATUS_LABEL[game.status]}</Text>
+          </Chip>
+        </Box>
+        {game.description && <Text size="T300">{game.description}</Text>}
+        {/* Like the tile: join details (with any password) only while it's running. */}
+        {game.status === 'running' && game.join && (
+          <Text size="T300" style={{ wordBreak: 'break-word' }}>
+            <b>How to join:</b> {game.join}
+          </Text>
+        )}
+      </Box>
+    </InfoPopup>
   );
 }
 
@@ -371,6 +394,82 @@ function GameTile({
   );
 }
 
+/** Same size and layout as a game server tile: the mark in the middle, name and Play at the bottom. */
+function PlayTile({ game }: { game: PlayGame }) {
+  const navigate = useNavigate();
+  const [info, setInfo] = useState(false);
+  return (
+    <Box
+      direction="Column"
+      style={{
+        position: 'relative',
+        aspectRatio: '1 / 1',
+        borderRadius: config.radii.R400,
+        overflow: 'hidden',
+        background: `linear-gradient(135deg, hsl(${game.hue} 45% 32%), hsl(${(game.hue + 40) % 360} 50% 14%))`,
+        border: `${config.borderWidth.B300} solid ${color.Surface.ContainerLine}`,
+      }}
+    >
+      <Box grow="Yes" alignItems="Center" justifyContent="Center" style={{ paddingBottom: '35%' }}>
+        <Text style={{ ...onPicture, fontSize: toRem(72), fontWeight: 700, opacity: 0.35 }} aria-hidden>
+          {game.mark}
+        </Text>
+      </Box>
+      <Box
+        style={{
+          position: 'absolute',
+          top: config.space.S300,
+          left: config.space.S300,
+          borderRadius: config.radii.Pill,
+          background: 'rgba(0,0,0,0.65)',
+        }}
+      >
+        <IconButton
+          size="300"
+          radii="Pill"
+          variant="Secondary"
+          fill="None"
+          onClick={() => setInfo(true)}
+          aria-label={`About ${game.name}`}
+          title="About this game"
+          style={{ color: '#fff' }}
+        >
+          <Icon size="100" src={Icons.Info} />
+        </IconButton>
+      </Box>
+      <Box
+        direction="Column"
+        gap="200"
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          maxHeight: '100%',
+          overflowY: 'auto',
+          padding: `${config.space.S700} ${config.space.S400} ${config.space.S400}`,
+          background: 'linear-gradient(to top, rgba(0,0,0,0.88) 55%, rgba(0,0,0,0))',
+        }}
+      >
+        <Text size="H4" truncate style={onPicture}>
+          {game.name}
+        </Text>
+        <Button
+          size="400"
+          radii="300"
+          variant="Primary"
+          fill="Solid"
+          onClick={() => navigate(getPlayTogetherPath(game.id))}
+          before={<Icon size="100" src={game.embed ? Icons.Play : Icons.External} filled />}
+        >
+          <Text size="B400">{game.embed ? 'Play' : 'Open in a new tab'}</Text>
+        </Button>
+      </Box>
+      {info && <InfoPopup game={{ ...game, picture: null }} onClose={() => setInfo(false)} />}
+    </Box>
+  );
+}
+
 /** "Request a game": name + official link; the server bot passes it on to the admins. */
 function RequestGame({ send }: { send: (name: string, url: string) => Promise<unknown> }) {
   const [open, setOpen] = useState(false);
@@ -525,6 +624,21 @@ export function Games() {
 
   const tiles = (
     <Box direction="Column" gap="400">
+      <Text size="H5">Play together</Text>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: `repeat(auto-fill, minmax(${TILE_MIN}, 1fr))`,
+          gap: config.space.S400,
+        }}
+      >
+        {PLAY_GAMES.map((g) => (
+          <PlayTile key={g.id} game={g} />
+        ))}
+      </div>
+      <Text size="H5" style={{ marginTop: config.space.S400 }}>
+        Game servers
+      </Text>
       {error && (
         <Text size="T300" style={{ color: 'var(--tc-critical-normal, #c33)' }}>
           {error}

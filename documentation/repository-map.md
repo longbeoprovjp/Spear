@@ -68,7 +68,7 @@ marked with `Spear:` comments; new files are named `Spear*` or `Spear*`, or live
 | [`src/app/features/watch/`](../client/src/app/features/watch/) | Watch Together: the panel shown in watch rooms and the YouTube / SoundCloud / file players |
 | [`src/app/pages/client/sidebar/`](../client/src/app/pages/client/sidebar/) | Sidebar buttons: Games, Soundboard, Gallery, Bots |
 | [`src/app/pages/Router.tsx`](../client/patches/src/app/pages/Router.tsx.patch), [`paths.ts`](../client/patches/src/app/pages/paths.ts.patch) | Routes for the pages above |
-| [`src/app/features/settings/`](../client/src/app/features/settings/) | [Account extras](../client/src/app/features/settings/account/SpearAccount.tsx), [popups & sound](../client/src/app/features/settings/notifications/SpearPopupSettings.tsx), [About](../client/patches/src/app/features/settings/about/About.tsx.patch) |
+| [`src/app/features/settings/`](../client/src/app/features/settings/) | [Account extras](../client/src/app/features/settings/account/SpearAccount.tsx), [popups & sound](../client/src/app/features/settings/notifications/SpearPopupSettings.tsx), [About](../client/patches/src/app/features/settings/about/About.tsx.patch), [Keyboard Shortcuts](../client/src/app/features/settings/shortcuts/Shortcuts.tsx) |
 | [`src/app/state/settings.ts`](../client/patches/src/app/state/settings.ts.patch) | Per-device settings (stored in the browser), including popup position and sound |
 | [`src/sw.ts`](../client/patches/src/sw.ts.patch) | Service worker: adds the login token to media requests; animated GIF avatars |
 

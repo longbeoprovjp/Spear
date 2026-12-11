@@ -1,0 +1,25 @@
+diff --git a/src/app/components/CallEmbedProvider.tsx b/src/app/components/CallEmbedProvider.tsx
+index a6f6dec..aad9209 100644
+--- a/src/app/components/CallEmbedProvider.tsx
++++ b/src/app/components/CallEmbedProvider.tsx
+@@ -36,6 +36,7 @@ import {
+   useCallStart,
+ } from '../hooks/useCallEmbed';
+ import { callChatAtom, callEmbedAtom } from '../state/callEmbed';
++import { playCallPaneAtom } from '../state/playCallPane';
+ import { CallEmbed } from '../plugins/call';
+ import { useSelectedRoom } from '../hooks/router/useSelectedRoom';
+ import { ScreenSize, useScreenSizeContext } from '../hooks/useScreenSize';
+@@ -378,8 +379,11 @@ export function CallEmbedProvider({ children }: CallEmbedProviderProps) {
+   const screenSize = useScreenSizeContext();
+ 
+   const chatOnlyView = chat && screenSize !== ScreenSize.Desktop;
++  // Spear: a Play together page can show the call beside its game
++  const playPane = useAtomValue(playCallPaneAtom);
+ 
+-  const callVisible = callEmbed && selectedRoom === callEmbed.roomId && joined && !chatOnlyView;
++  const callVisible =
++    callEmbed && joined && ((selectedRoom === callEmbed.roomId && !chatOnlyView) || playPane);
+ 
+   return (
+     <CallEmbedContextProvider value={callEmbed}>
