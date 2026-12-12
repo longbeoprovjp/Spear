@@ -1,0 +1,22 @@
+diff --git a/src/index.tsx b/src/index.tsx
+index 6cc0ca3..8f9532d 100644
+--- a/src/index.tsx
++++ b/src/index.tsx
+@@ -32,6 +32,17 @@ if ('serviceWorker' in navigator) {
+     pushSessionToSW(session?.baseUrl, session?.accessToken);
+   };
+ 
++  // Spear: a hard refresh (Ctrl+Shift+R) loads the page without the service worker, which adds the
++  // login to every image/GIF request, so media spins forever. If a worker is installed but not in
++  // control, reload once normally (what fixes it by hand); the flag stops a loop if that fails.
++  navigator.serviceWorker.getRegistration().then((reg) => {
++    if (!reg?.active || navigator.serviceWorker.controller) return;
++    const last = Number(sessionStorage.getItem('spear-sw-reload') ?? 0);
++    if (Date.now() - last < 30_000) return;
++    sessionStorage.setItem('spear-sw-reload', String(Date.now()));
++    window.location.reload();
++  });
++
+   navigator.serviceWorker.register(swUrl).then(sendSessionToSW);
+   navigator.serviceWorker.ready.then(sendSessionToSW);
+ 
