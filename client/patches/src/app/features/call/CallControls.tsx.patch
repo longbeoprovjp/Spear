@@ -1,21 +1,48 @@
 diff --git a/src/app/features/call/CallControls.tsx b/src/app/features/call/CallControls.tsx
-index 469b47a..743e1e4 100644
+index 469b47a..e4153ec 100644
 --- a/src/app/features/call/CallControls.tsx
 +++ b/src/app/features/call/CallControls.tsx
-@@ -29,6 +29,9 @@ import { CallEmbed, useCallControlState } from '../../plugins/call';
+@@ -29,6 +29,10 @@ import { CallEmbed, useCallControlState } from '../../plugins/call';
  import { useResizeObserver } from '../../hooks/useResizeObserver';
  import { stopPropagation } from '../../utils/keyboard';
  import { AsyncStatus, useAsyncCallback } from '../../hooks/useAsyncCallback';
 +import { SoundboardButton } from './SoundboardButton';
 +import { PlayTogetherButton } from './PlayTogetherButton';
++import { SpearScreenShareQuality } from './SpearScreenShareQuality';
 +import { StreamStatsSwitch } from './StreamStatsSwitch';
  
  type CallControlsProps = {
    callEmbed: CallEmbed;
-@@ -110,12 +113,18 @@ export function CallControls({ callEmbed }: CallControlsProps) {
+@@ -71,7 +75,10 @@ export function CallControls({ callEmbed }: CallControlsProps) {
+     setCords(undefined);
+   };
+ 
+-  const handleMicrophoneToggle = useCallback(() => callEmbed.control.toggleMicrophone(), [callEmbed]);
++  const handleMicrophoneToggle = useCallback(
++    () => callEmbed.control.toggleMicrophone(),
++    [callEmbed]
++  );
+   const handleVideoToggle = useCallback(() => callEmbed.control.toggleVideo(), [callEmbed]);
+ 
+   const [hangupState, hangup] = useAsyncCallback(
+@@ -97,10 +104,7 @@ export function CallControls({ callEmbed }: CallControlsProps) {
+       >
+         <Box alignItems="Center" gap="Inherit" grow="Yes" direction={compact ? 'Column' : 'Row'}>
+           <Box shrink="No" alignItems="Inherit" justifyContent="Inherit" gap="200">
+-            <MicrophoneButton
+-              enabled={microphone}
+-              onToggle={handleMicrophoneToggle}
+-            />
++            <MicrophoneButton enabled={microphone} onToggle={handleMicrophoneToggle} />
+             <SoundButton enabled={sound} onToggle={() => callEmbed.control.toggleSound()} />
+           </Box>
+           {!compact && <ControlDivider />}
+@@ -110,12 +114,20 @@ export function CallControls({ callEmbed }: CallControlsProps) {
                enabled={screenshare}
                onToggle={() => callEmbed.control.toggleScreenshare()}
              />
++            {/* Spear: screen share quality */}
++            <SpearScreenShareQuality sharing={screenshare} />
 +            {/* Spear: stream stats on/off */}
 +            <StreamStatsSwitch callEmbed={callEmbed} />
            </Box>
