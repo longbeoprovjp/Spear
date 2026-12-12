@@ -11,6 +11,17 @@ It is built from open-source parts: [Matrix](https://matrix.org) (the chat proto
 client, forked here), [Element Call](https://github.com/element-hq/element-call) (calls, forked here) and
 [LiveKit](https://livekit.io) (call media), plus our own Rust service, **spear-api**, for everything Matrix doesn't do.
 
+**At a glance:** runs on one home PC in Docker, reachable from the internet even behind an apartment NAT, and
+in use by my friends and family since November 2026. ~4,000 lines of Rust in spear-api, a TypeScript/React client
+kept as a patch set on top of Cinny, and the deploy, backup, relay and monitoring scripts around them.
+
+## Why I built it
+
+Three reasons. My friends and I lived in Discord, and I wanted a place where we own the server and the data, and
+messages are end-to-end encrypted. I didn't want the things we used most, like high-quality screen sharing, big
+uploads and a soundboard, to sit behind a subscription. And I wanted a real project with real users to learn
+self-hosting, networking and Rust on.
+
 ## Screenshots
 
 <p align="center"><img src="assets/screenshots/chat.jpg" alt="A text channel: messages, a shared picture with reactions, a reply, and the member list" width="900"></p>
@@ -24,6 +35,86 @@ client, forked here), [Element Call](https://github.com/element-hq/element-call)
 | ![Game Servers page: Minecraft, Terraria and Valheim tiles with Start buttons](assets/screenshots/games.jpg) | ![Bots page: add a web page watcher, and a bot someone shared](assets/screenshots/bots.jpg) |
 
 <p align="center"><img src="assets/screenshots/phone.jpg" alt="The same channel on a phone" width="300"><br><b>Phone</b></p>
+
+## How it works
+
+```mermaid
+flowchart LR
+    B["Friends' browsers<br/>(web app, phone or PC)"]
+    subgraph Cloud["Small cloud VM (relay)"]
+        R["HAProxy + nftables<br/>passes TLS through,<br/>never decrypts"]
+    end
+    subgraph Home["Home server, Docker (behind NAT)"]
+        C["Caddy<br/>TLS, rate limits"]
+        W["Web app<br/>Cinny fork + Element Call fork"]
+        M["continuwuity<br/>Matrix server: accounts,<br/>encrypted rooms"]
+        J["lk-jwt-service<br/>call tokens"]
+        L["LiveKit<br/>call media (SFU)"]
+        A["spear-api (Rust)<br/>games, soundboard, GIFs,<br/>link safety, bots"]
+        G["Game servers<br/>Minecraft, Terraria, Valheim"]
+    end
+    B -- "HTTPS 443, call media<br/>7881/tcp + 7882/udp" --> R
+    R -- "encrypted tunnel<br/>(home dials out)" --> C
+    R -- "UDP media, game ports" --> L
+    C --> W
+    C --> M
+    C --> J
+    C --> L
+    C --> A
+    J -. "checks the user is real" .-> M
+    A -- "start / stop" --> G
+```
+
+- **Behind a NAT, no open ports at home.** Most apartments block incoming connections, so the home server dials
+  *out* to a small relay VM over an encrypted tunnel. The relay forwards traffic without holding any certificates
+  or keys: TLS ends at home.
+- **Encryption.** Direct messages, new channels (by default) and their calls are end-to-end encrypted; the
+  server only stores and forwards ciphertext. spear-api authenticates with the user's Matrix token and never sees message contents.
+- **Forks without the pain.** `client/` and `element-call/` store only Spear's own files and a `patches/` folder
+  against a pinned upstream commit, so updating Cinny or Element Call is "change the pin, re-apply"
+  ([`scripts/fork.sh`](scripts/fork.sh)).
+- **Runs itself.** Boot-order and DNS waits, a watchdog with alerts, scheduled local and offsite backups, and a relay
+  firewall report ([`server/`](server/), [`relay/`](relay/)).
+
+More: [Architecture](documentation/architecture.md), [Security model](documentation/security.md).
+
+## Stack
+
+| Part | Technology |
+|---|---|
+| Web client | TypeScript, React, Vite (fork of [Cinny](https://github.com/cinnyapp/cinny)) |
+| Calls | [Element Call](https://github.com/element-hq/element-call) fork, [LiveKit](https://livekit.io) SFU, WebRTC, RNNoise noise filter (WebAssembly) |
+| Chat server | [Matrix](https://matrix.org) via [continuwuity](https://continuwuity.org) (Rust) |
+| Own backend | **spear-api**: Rust, axum, tokio ([`api/`](api/)) |
+| Infrastructure | Docker Compose, Caddy (automatic TLS via DuckDNS), HAProxy + nftables relay, WireGuard/Tailscale tunnel, Bash |
+| Push | Sygnal (web push for the PWA) |
+
+## Run it
+
+On a Linux machine with Docker and a (free) DuckDNS name:
+
+```bash
+git clone https://github.com/longbeoprovjp/Spear ~/Spear && cd ~/Spear/server
+./setup.sh                                  # writes .env with fresh secrets
+docker compose up -d --build
+./go-public.sh chat.example.org <admin>     # certificate, admin account
+```
+
+Full steps, including the relay for homes without port forwarding: [Setting up a server](documentation/setup.md).
+
+## How I built it
+
+I built Spear with heavy use of Claude Code, an AI coding agent, which wrote most of the code. My part was the
+decisions, the system design and the testing:
+
+- **Building on Matrix and LiveKit** instead of writing a chat server from scratch, and choosing which open-source
+  parts to fork (the Cinny web client and Element Call).
+- **The relay design for my apartment's NAT:** the home server dials out to a small cloud VM, which passes
+  encrypted traffic through without ever holding the TLS keys.
+- **The feature list,** from what my friends and family actually asked for: the soundboard, gallery, game
+  servers, bots and 1440p120 screen sharing.
+- **Testing with real users:** every feature went to my friends and family first, and I tracked down what broke
+  for them and got it fixed.
 
 ## Documentation
 
