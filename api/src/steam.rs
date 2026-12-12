@@ -69,7 +69,7 @@ pub async fn resolve_player(http: &reqwest::Client, key: &str, input: &str) -> R
         }
     };
 
-    let players = summaries(http, key, &[steam_id.clone()]).await.map_err(|_| err(StatusCode::BAD_GATEWAY, "couldn't reach Steam"))?;
+    let players = summaries(http, key, std::slice::from_ref(&steam_id)).await.map_err(|_| err(StatusCode::BAD_GATEWAY, "couldn't reach Steam"))?;
     let p = players.first().ok_or_else(|| bad("Steam doesn't know that profile"))?;
     if p["communityvisibilitystate"].as_i64() != Some(3) {
         return Err(bad("that Steam profile is private. In Steam: Edit Profile → Privacy Settings → set My profile and Game details to Public"));

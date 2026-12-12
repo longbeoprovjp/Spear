@@ -204,11 +204,11 @@ pub async fn report(
     .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "couldn't read the log"))?;
 
     let mut ips: Vec<IpReport> = ips.into_values().collect();
-    ips.sort_by(|a, b| b.total.cmp(&a.total));
+    ips.sort_by_key(|a| std::cmp::Reverse(a.total));
     let distinct_ips = ips.len();
     ips.truncate(MAX_IPS);
     let mut paths: Vec<(String, u64)> = paths.into_iter().collect();
-    paths.sort_by(|a, b| b.1.cmp(&a.1));
+    paths.sort_by_key(|a| std::cmp::Reverse(a.1));
     paths.truncate(MAX_PATHS);
     let mut days: Vec<(i64, HashMap<Kind, u64>)> =
         days.into_iter().map(|(d, k)| (d.parse::<i64>().unwrap_or(0) * 86400, k)).collect();

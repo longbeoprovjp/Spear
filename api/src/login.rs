@@ -162,7 +162,7 @@ impl LoginGuard {
             .collect();
         locked.sort_by_key(|v| std::cmp::Reverse(v["misses"].as_u64().unwrap_or(0)));
         let mut tried: Vec<(String, u64)> = self.tried.lock().await.iter().map(|(k, n)| (k.clone(), *n)).collect();
-        tried.sort_by(|a, b| b.1.cmp(&a.1));
+        tried.sort_by_key(|a| std::cmp::Reverse(a.1));
         tried.truncate(30);
         (locked, tried.into_iter().map(|(u, n)| json!({ "username": u, "misses": n })).collect())
     }

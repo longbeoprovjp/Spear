@@ -216,8 +216,10 @@
 		reverse_proxy 127.0.0.1:8080
 	}
 
-	# continuwuity: chat, accounts, E2EE key exchange
+	# continuwuity: chat, accounts, E2EE key exchange. continuwuity doesn't compress, and
+	# sync/history JSON shrinks 5-10x; media is octet-stream or images, which encode skips.
 	handle /_matrix/* {
+		encode zstd gzip
 		reverse_proxy 127.0.0.1:8008
 	}
 
@@ -237,6 +239,7 @@
 
 	# spear-api: games, soundboard, GIFs, link checks, bots
 	handle /api/* {
+		encode zstd gzip
 		reverse_proxy 127.0.0.1:8080
 	}
 

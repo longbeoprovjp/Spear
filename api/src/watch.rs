@@ -377,7 +377,7 @@ mod tests {
     #[test]
     fn call_states() {
         let create = json!({ "type": "m.room.create", "state_key": "", "origin_server_ts": 1_000, "content": {} });
-        assert_eq!(call_state(&[create.clone()], 5_000), CallState::NeverUsed(1_000));
+        assert_eq!(call_state(std::slice::from_ref(&create), 5_000), CallState::NeverUsed(1_000));
         // In the call: created at 2000, expires 180 s later.
         let live = member(2_000, json!({ "created_ts": 2_000, "expires": 180_000, "device_id": "D" }));
         assert_eq!(call_state(&[create.clone(), live.clone()], 100_000), CallState::Active);
