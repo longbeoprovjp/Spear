@@ -1,8 +1,28 @@
 diff --git a/src/app/plugins/call/CallEmbed.ts b/src/app/plugins/call/CallEmbed.ts
-index 8d03bc8..04cc158 100644
+index 8d03bc8..1c8a748 100644
 --- a/src/app/plugins/call/CallEmbed.ts
 +++ b/src/app/plugins/call/CallEmbed.ts
-@@ -139,7 +139,10 @@ export class CallEmbed {
+@@ -17,6 +17,7 @@ import {
+ } from 'matrix-widget-api';
+ import { CallWidgetDriver } from './CallWidgetDriver';
+ import { trimTrailingSlash } from '../../utils/common';
++import { isWatchRoom } from '../onlyfam/watch';
+ import {
+   ElementCallIntent,
+   ElementCallThemeKind,
+@@ -108,6 +109,11 @@ export class CallEmbed {
+       header: 'none',
+     });
+ 
++    // Spear: only Watch Together calls pause video nobody is watching (element-call livekit/options.ts).
++    if (isWatchRoom(room)) {
++      params.append('spearWatch', 'true');
++    }
++
+     if (!room.isCallRoom() && CallEmbed.startingCall(intent)) {
+       params.append('sendNotificationType', CallEmbed.dmCall(intent) ? 'ring' : 'notification');
+     }
+@@ -139,7 +145,10 @@ export class CallEmbed {
      iframe.title = 'Call Embed';
      iframe.sandbox =
        'allow-forms allow-scripts allow-same-origin allow-popups allow-modals allow-downloads';
