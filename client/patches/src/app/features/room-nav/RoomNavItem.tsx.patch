@@ -1,5 +1,5 @@
 diff --git a/src/app/features/room-nav/RoomNavItem.tsx b/src/app/features/room-nav/RoomNavItem.tsx
-index 0834111..89684ca 100644
+index 0834111..ee41c26 100644
 --- a/src/app/features/room-nav/RoomNavItem.tsx
 +++ b/src/app/features/room-nav/RoomNavItem.tsx
 @@ -1,4 +1,6 @@
@@ -18,6 +18,15 @@ index 0834111..89684ca 100644
  import { NavItem, NavItemContent, NavItemOptions, NavLink } from '../../components/nav';
  import { UnreadBadge, UnreadBadgeCenter } from '../../components/unread-badge';
  import { RoomAvatar, RoomIcon } from '../../components/room-avatar';
+@@ -53,7 +55,7 @@ import { getRoomCreatorsForRoomId, useRoomCreators } from '../../hooks/useRoomCr
+ import { getRoomPermissionsAPI, useRoomPermissions } from '../../hooks/useRoomPermissions';
+ import { InviteUserPrompt } from '../../components/invite-user-prompt';
+ import { useRoomName } from '../../hooks/useRoomMeta';
+-import { useCallMembers, useCallSession } from '../../hooks/useCall';
++import { countCallPeople, useCallMembers, useCallSession } from '../../hooks/useCall';
+ import { useCallEmbed, useCallStart } from '../../hooks/useCallEmbed';
+ import { callChatAtom } from '../../state/callEmbed';
+ import { useCallPreferencesAtom } from '../../state/hooks/callPreferences';
 @@ -81,6 +83,8 @@ const RoomNavItemMenu = forwardRef<HTMLDivElement, RoomNavItemMenuProps>(
      const space = useSpaceOptionally();
  
@@ -57,3 +66,12 @@ index 0834111..89684ca 100644
          <NavItemContent>
            <Box as="span" grow="Yes" alignItems="Center" gap="200">
              <Avatar size="200" radii="400">
+@@ -382,7 +400,7 @@ export function RoomNavItem({
+             {callMembers.length > 0 && (
+               <Badge variant="Critical" fill="Solid" size="400">
+                 <Text as="span" size="L400" truncate>
+-                  {callMembers.length} Live
++                  {countCallPeople(callMembers)} Live
+                 </Text>
+               </Badge>
+             )}

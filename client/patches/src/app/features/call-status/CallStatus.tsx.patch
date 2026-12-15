@@ -1,0 +1,22 @@
+diff --git a/src/app/features/call-status/CallStatus.tsx b/src/app/features/call-status/CallStatus.tsx
+index 1ff3b83..91dc3cb 100644
+--- a/src/app/features/call-status/CallStatus.tsx
++++ b/src/app/features/call-status/CallStatus.tsx
+@@ -6,7 +6,7 @@ import * as css from './styles.css';
+ import { CallRoomName } from './CallRoomName';
+ import { CallControl } from './CallControl';
+ import { ContainerColor } from '../../styles/ContainerColor.css';
+-import { useCallMembers, useCallSession } from '../../hooks/useCall';
++import { countCallPeople, useCallMembers, useCallSession } from '../../hooks/useCall';
+ import { ScreenSize, useScreenSize } from '../../hooks/useScreenSize';
+ import { MemberGlance } from './MemberGlance';
+ import { StatusDivider } from './components';
+@@ -42,7 +42,7 @@ export function CallStatus({ callEmbed }: CallStatusProps) {
+       <Box grow="Yes" alignItems="Center" gap="200">
+         {memberVisible ? (
+           <Box shrink="No">
+-            <LiveChip count={callMembers.length} room={room} members={callMembers} />
++            <LiveChip count={countCallPeople(callMembers)} room={room} members={callMembers} />
+           </Box>
+         ) : (
+           <Spinner variant="Secondary" size="200" />
