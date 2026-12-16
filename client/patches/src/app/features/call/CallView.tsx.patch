@@ -1,17 +1,22 @@
 diff --git a/src/app/features/call/CallView.tsx b/src/app/features/call/CallView.tsx
-index 1fb9765..46c8d56 100644
+index 1fb9765..4415958 100644
 --- a/src/app/features/call/CallView.tsx
 +++ b/src/app/features/call/CallView.tsx
-@@ -9,7 +9,7 @@ import { useRoomCreators } from '../../hooks/useRoomCreators';
+@@ -9,7 +9,12 @@ import { useRoomCreators } from '../../hooks/useRoomCreators';
  import { useRoomPermissions } from '../../hooks/useRoomPermissions';
  import { useMatrixClient } from '../../hooks/useMatrixClient';
  import { StateEvent } from '../../../types/matrix/room';
 -import { useCallMembers, useCallSession } from '../../hooks/useCall';
-+import { countCallPeople, useCallMembers, useCallSession } from '../../hooks/useCall';
++import {
++  countCallPeople,
++  oneCallMemberPerPerson,
++  useCallMembers,
++  useCallSession,
++} from '../../hooks/useCall';
  import { CallMemberRenderer } from './CallMemberCard';
  import * as css from './styles.css';
  import { CallControls } from './CallControls';
-@@ -109,7 +109,7 @@ function CallPrescreen() {
+@@ -109,12 +114,12 @@ function CallPrescreen() {
                </Box>
                <Badge variant="Critical" fill="Solid" size="400">
                  <Text as="span" size="L400" truncate>
@@ -20,3 +25,9 @@ index 1fb9765..46c8d56 100644
                  </Text>
                </Badge>
              </Header>
+           )}
+-          <CallMemberRenderer members={callMembers} />
++          <CallMemberRenderer members={oneCallMemberPerPerson(callMembers)} />
+           <PrescreenControls canJoin={canJoin} />
+           <Box className={css.PrescreenMessage} alignItems="Center">
+             {!inOtherCall &&

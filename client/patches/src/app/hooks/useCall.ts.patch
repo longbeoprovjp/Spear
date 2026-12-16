@@ -1,8 +1,8 @@
 diff --git a/src/app/hooks/useCall.ts b/src/app/hooks/useCall.ts
-index 817e12f..68791fa 100644
+index 817e12f..ddfdaad 100644
 --- a/src/app/hooks/useCall.ts
 +++ b/src/app/hooks/useCall.ts
-@@ -58,3 +58,8 @@ export const useCallMembers = (session: MatrixRTCSession): CallMembership[] => {
+@@ -58,3 +58,12 @@ export const useCallMembers = (session: MatrixRTCSession): CallMembership[] => {
  
    return memberships;
  };
@@ -11,3 +11,7 @@ index 817e12f..68791fa 100644
 +// computer) was counted twice. "N Live" counts people instead.
 +export const countCallPeople = (memberships: CallMembership[]): number =>
 +  new Set(memberships.map((m) => m.sender)).size;
++
++// Spear: the same, for lists of people in the call: each person once (their first device).
++export const oneCallMemberPerPerson = (memberships: CallMembership[]): CallMembership[] =>
++  memberships.filter((m, i) => memberships.findIndex((o) => o.sender === m.sender) === i);
