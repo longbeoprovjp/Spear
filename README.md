@@ -156,6 +156,7 @@ decisions, the system design and the testing:
 - Noise filter: [web-noise-suppressor](https://github.com/sapphi-red/web-noise-suppressor) (MIT), using
   [RNNoise](https://github.com/xiph/rnnoise) (BSD-3-Clause) built by
   [rnnoise-wasm](https://github.com/shiguredo/rnnoise-wasm) (Apache-2.0).
+- Quick tour of the left bar: [driver.js](https://github.com/kamranahmedse/driver.js) (MIT).
 - Phishing lists: [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) (MIT) and the
   [OpenPhish community feed](https://openphish.com) (non-commercial use).
 

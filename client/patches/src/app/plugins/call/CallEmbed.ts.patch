@@ -1,12 +1,12 @@
 diff --git a/src/app/plugins/call/CallEmbed.ts b/src/app/plugins/call/CallEmbed.ts
-index 8d03bc8..1c8a748 100644
+index 8d03bc8..cb97443 100644
 --- a/src/app/plugins/call/CallEmbed.ts
 +++ b/src/app/plugins/call/CallEmbed.ts
 @@ -17,6 +17,7 @@ import {
  } from 'matrix-widget-api';
  import { CallWidgetDriver } from './CallWidgetDriver';
  import { trimTrailingSlash } from '../../utils/common';
-+import { isWatchRoom } from '../onlyfam/watch';
++import { isWatchRoom } from '../spear/watch';
  import {
    ElementCallIntent,
    ElementCallThemeKind,

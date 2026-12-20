@@ -1,8 +1,14 @@
 diff --git a/src/app/pages/client/SidebarNav.tsx b/src/app/pages/client/SidebarNav.tsx
-index a2e1b68..eeaced0 100644
+index a2e1b68..194140a 100644
 --- a/src/app/pages/client/SidebarNav.tsx
 +++ b/src/app/pages/client/SidebarNav.tsx
-@@ -16,6 +16,10 @@ import {
+@@ -1,4 +1,4 @@
+-import React, { useRef } from 'react';
++import React, { ReactNode, useRef } from 'react';
+ import { Scroll } from 'folds';
+ 
+ import {
+@@ -16,9 +16,22 @@ import {
    SettingsTab,
    UnverifiedTab,
    SearchTab,
@@ -13,14 +19,68 @@ index a2e1b68..eeaced0 100644
  } from './sidebar';
  import { CreateTab } from './sidebar/CreateTab';
  
-@@ -35,6 +39,10 @@ export function SidebarNav() {
++// Spear: lets the quick tour (SpearTour.tsx) find a button; display: contents keeps the layout as it was.
++function TourMark({ name, children }: { name: string; children: ReactNode }) {
++  return (
++    <div data-tour={name} style={{ display: 'contents' }}>
++      {children}
++    </div>
++  );
++}
++
+ export function SidebarNav() {
+   const scrollRef = useRef<HTMLDivElement>(null);
+ 
+@@ -28,13 +41,33 @@ export function SidebarNav() {
+         scrollable={
+           <Scroll ref={scrollRef} variant="Background" size="0">
+             <SidebarStack>
+-              <HomeTab />
+-              <DirectTab />
++              <TourMark name="home">
++                <HomeTab />
++              </TourMark>
++              <TourMark name="direct">
++                <DirectTab />
++              </TourMark>
+             </SidebarStack>
+-            <SpaceTabs scrollRef={scrollRef} />
++            <TourMark name="spaces">
++              <SpaceTabs scrollRef={scrollRef} />
++            </TourMark>
              <SidebarStackSeparator />
              <SidebarStack>
-               <ExploreTab />
-+              <GamesTab />
-+              <SoundboardTab />
-+              <GalleryTab />
-+              <BotsTab />
+-              <ExploreTab />
++              <TourMark name="explore">
++                <ExploreTab />
++              </TourMark>
++              <TourMark name="games">
++                <GamesTab />
++              </TourMark>
++              <TourMark name="soundboard">
++                <SoundboardTab />
++              </TourMark>
++              <TourMark name="gallery">
++                <GalleryTab />
++              </TourMark>
++              <TourMark name="bots">
++                <BotsTab />
++              </TourMark>
                <CreateTab />
              </SidebarStack>
            </Scroll>
+@@ -45,8 +78,12 @@ export function SidebarNav() {
+             <SidebarStack>
+               <SearchTab />
+               <UnverifiedTab />
+-              <InboxTab />
+-              <SettingsTab />
++              <TourMark name="inbox">
++                <InboxTab />
++              </TourMark>
++              <TourMark name="settings">
++                <SettingsTab />
++              </TourMark>
+             </SidebarStack>
+           </>
+         }
