@@ -1,0 +1,39 @@
+# Builds the same images the server builds, so a broken patch or port shows up on the push that caused it.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No private app names left over from a port
+        run: |
+          if git grep -nI -i 'onlyfam' -- . ':!.github'; then
+            echo "::error::'onlyfam' found: public names are spear / Spear"
+            exit 1
+          fi
+
+  web-client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the web client (Cinny fork + Element Call fork)
+        run: docker build -f client/spear.Dockerfile -t spear-web-check .
+
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build spear-api
+        run: docker build -t spear-api-check api
