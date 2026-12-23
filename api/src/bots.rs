@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
-use crate::{err, steam, web, ApiError, AppState};
+use crate::{changes, err, steam, web, ApiError, AppState};
 
 pub const MAX_PER_USER: usize = 10;
 /// State event on the Bots space; the web app hides spaces carrying it from the sidebar.
@@ -57,7 +57,20 @@ pub struct Tracker {
     pub created: u64,
     /// Kind-specific settings. steam: { "steam_id", "persona" }.
     /// web: { "url", "keyword", "when": "appears"|"disappears", "present" }.
+    /// changes: { "url", "selector", "every" (minutes), "watch" (Changedetection uuid), "secret" }.
     pub config: Value,
+}
+
+impl Tracker {
+    /// What the Bots page may see: without the hook secret and watch id of a "changes" tracker.
+    fn public(&self) -> Value {
+        let mut t = json!(self);
+        if let Some(c) = t["config"].as_object_mut() {
+            c.remove("secret");
+            c.remove("watch");
+        }
+        t
+    }
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -182,6 +195,11 @@ pub struct Bots {
     pub http: reqwest::Client,
     /// For links people type in (web page bot): public addresses only, see web.rs.
     pub web: reqwest::Client,
+    /// The Changedetection.io instance behind the "Page changes" bot (changes.rs). None = off.
+    pub changes: Option<changes::Changes>,
+    /// Whether bots.json was read (or didn't exist yet). If it was unreadable, changes.rs must not
+    /// treat every watch as unowned and delete them.
+    store_ok: bool,
     /// Room (address or id) where the bot says when a game server comes up or goes down:
     /// SPEAR_GAMES_ROOM, default the games room (#games, set up by the web app). None = off.
     games_room: Option<String>,
@@ -206,7 +224,20 @@ impl Bots {
             eprintln!("bots: can't create {}: {e}", dir.display());
         }
         let file = dir.join("bots.json");
-        let store: Store = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let (store, store_ok): (Store, bool) = match std::fs::read_to_string(&file) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Store::default(), true),
+            Err(e) => {
+                eprintln!("bots: can't read {}: {e}", file.display());
+                (Store::default(), false)
+            }
+            Ok(t) => match serde_json::from_str(&t) {
+                Ok(s) => (s, true),
+                Err(e) => {
+                    eprintln!("bots: {} is not valid: {e}", file.display());
+                    (Store::default(), false)
+                }
+            },
+        };
 
         let matrix = match std::env::var("SPEAR_STEAMBOT_TOKEN").ok().filter(|t| !t.trim().is_empty()) {
             None => {
@@ -246,7 +277,11 @@ impl Bots {
             }
         }
         let games_room = games_room(std::env::var("SPEAR_GAMES_ROOM").ok(), &host);
-        Arc::new(Self { matrix, steam_key, host, http, web: web::client(), games_room, games_room_id: Mutex::new(None), file, store: Mutex::new(store) })
+        let changes = changes::Changes::from_env(&std::env::var("SPEAR_API_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".into()));
+        if changes.is_none() {
+            eprintln!("bots: SPEAR_CHANGEDETECTION_URL is empty; the page change bot is off");
+        }
+        Arc::new(Self { matrix, steam_key, host, http, web: web::client(), changes, store_ok, games_room, games_room_id: Mutex::new(None), file, store: Mutex::new(store) })
     }
 
     async fn save(&self, store: &Store) -> Result<(), ApiError> {
@@ -258,6 +293,20 @@ impl Bots {
 
     fn bot(&self) -> Result<&Matrix, ApiError> {
         self.matrix.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, "bots aren't set up on this server yet"))
+    }
+
+    /// One tracker by id.
+    pub async fn tracker(&self, id: &str) -> Option<Tracker> {
+        self.store.lock().await.trackers.iter().find(|t| t.id == id).cloned()
+    }
+
+    /// All trackers of one kind, paused ones too.
+    pub async fn all(&self, kind: &str) -> Vec<Tracker> {
+        self.store.lock().await.trackers.iter().filter(|t| t.kind == kind).cloned().collect()
+    }
+
+    pub fn store_ok(&self) -> bool {
+        self.store_ok
     }
 
     /// Active (not paused) trackers of one kind, for the workers.
@@ -419,6 +468,8 @@ impl Bots {
             host: host.into(),
             http: reqwest::Client::new(),
             web: reqwest::Client::new(),
+            changes: None,
+            store_ok: true,
             games_room: None,
             games_room_id: Mutex::new(None),
             file: PathBuf::from("/nonexistent/bots.json"),
@@ -463,6 +514,12 @@ fn catalog(bots: &Bots) -> Value {
             "name": "Web page watcher",
             "description": "Checks a web page every 15 minutes and posts when a word or phrase shows up or goes away, like \"in stock\" or \"sold out\".",
             "available": bots.matrix.is_some(),
+        },
+        {
+            "kind": "changes",
+            "name": "Page changes",
+            "description": "Checks a web page (or one part of it) and posts what changed: new lines, removed lines, a price that moved.",
+            "available": bots.matrix.is_some() && bots.changes.is_some(),
         }
     ])
 }
@@ -477,8 +534,8 @@ pub async fn list(State(app): State<Arc<AppState>>, headers: HeaderMap) -> Resul
             eprintln!("bots: {}", e.1 .0["error"]);
         }
     }
-    let mine: Vec<&Tracker> = store.trackers.iter().filter(|t| t.owner == user).collect();
-    let shared: Vec<&Tracker> = store.trackers.iter().filter(|t| t.owner != user && t.visibility == Visibility::Shared).collect();
+    let mine: Vec<Value> = store.trackers.iter().filter(|t| t.owner == user).map(Tracker::public).collect();
+    let shared: Vec<Value> = store.trackers.iter().filter(|t| t.owner != user && t.visibility == Visibility::Shared).map(Tracker::public).collect();
     Ok(Json(json!({
         "ready": app.bots.matrix.is_some(),
         "bot_user": app.bots.matrix.as_ref().map(|m| m.user_id.clone()),
@@ -534,6 +591,7 @@ pub async fn create(State(app): State<Arc<AppState>>, headers: HeaderMap, Json(r
             (json!({ "steam_id": player.steam_id, "persona": player.persona }), topic, intro)
         }
         "web" => web::setup(bots, &req.config).await?,
+        "changes" => changes::setup(bots, &req.config).await?,
         _ => return Err(err(StatusCode::BAD_REQUEST, "unknown bot")),
     };
 
@@ -561,7 +619,7 @@ pub async fn create(State(app): State<Arc<AppState>>, headers: HeaderMap, Json(r
     // The name people gave this bot, shown on its messages in this room.
     let _ = bot.put_state(&room_id, "m.room.member", &bot.user_id, json!({ "membership": "join", "displayname": name })).await;
 
-    let tracker = Tracker {
+    let mut tracker = Tracker {
         id: new_id(),
         kind: req.kind.clone(),
         owner: user,
@@ -572,6 +630,12 @@ pub async fn create(State(app): State<Arc<AppState>>, headers: HeaderMap, Json(r
         created: now(),
         config,
     };
+    if tracker.kind == "changes" {
+        if let Err(e) = changes::attach(bots, &mut tracker).await {
+            let _ = bot.leave(&room_id).await;
+            return Err(e);
+        }
+    }
     {
         let mut store = bots.store.lock().await;
         if tracker.visibility == Visibility::Shared {
@@ -581,7 +645,7 @@ pub async fn create(State(app): State<Arc<AppState>>, headers: HeaderMap, Json(r
         bots.save(&store).await?;
     }
     bots.post(&room_id, &format!("Hi! I'm {name}. {intro}"), &format!("Hi! I'm <b>{}</b>. {}", escape_html(&name), escape_html(&intro))).await;
-    Ok(Json(json!(tracker)))
+    Ok(Json(tracker.public()))
 }
 
 #[derive(Deserialize)]
@@ -634,11 +698,14 @@ pub async fn update(
         }
     }
     if let Some(p) = req.paused {
+        if let (Some(c), Some(uuid)) = (&bots.changes, store.trackers[idx].config["watch"].as_str()) {
+            c.set_paused(uuid, p).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
+        }
         store.trackers[idx].paused = p;
     }
     let t = store.trackers[idx].clone();
     bots.save(&store).await?;
-    Ok(Json(json!(t)))
+    Ok(Json(t.public()))
 }
 
 pub async fn remove(State(app): State<Arc<AppState>>, Path(id): Path<String>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
@@ -656,6 +723,12 @@ pub async fn remove(State(app): State<Arc<AppState>>, Path(id): Path<String>, he
     }
     bots.save(&store).await?;
     drop(store);
+    // A watch that can't be deleted now is removed by changes.rs's next sweep.
+    if let (Some(c), Some(uuid)) = (&bots.changes, t.config["watch"].as_str()) {
+        if let Err(e) = c.delete(uuid).await {
+            eprintln!("bots: couldn't delete watch of tracker {}: {e}", t.id);
+        }
+    }
     // Close the room: everyone out, then the bot leaves, so it disappears from everyone's list.
     for m in bot.members(&t.room_id).await.unwrap_or_default() {
         if m != bot.user_id {

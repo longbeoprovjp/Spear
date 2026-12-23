@@ -44,7 +44,7 @@ chmod 700 "$staging"
 # Encrypt anything not encrypted yet.
 shopt -s nullglob
 new=0
-for f in "$BACKUP_DIR"/continuwuity-*.tar.gz "$BACKUP_DIR"/sounds-*.tar.gz "$BACKUP_DIR"/bots-*.tar.gz "$BACKUP_DIR"/env-*; do
+for f in "$BACKUP_DIR"/continuwuity-*.tar.gz "$BACKUP_DIR"/sounds-*.tar.gz "$BACKUP_DIR"/bots-*.tar.gz "$BACKUP_DIR"/changedetection-*.tar.gz "$BACKUP_DIR"/env-*; do
   out="$staging/$(basename "$f").age"
   [[ -e $out ]] && continue
   age -r "$RECIPIENT" -o "$out.tmp" "$f"
@@ -53,7 +53,7 @@ for f in "$BACKUP_DIR"/continuwuity-*.tar.gz "$BACKUP_DIR"/sounds-*.tar.gz "$BAC
 done
 
 # Keep the local encrypted copies in step with the local backups.
-for kind in continuwuity sounds bots env; do
+for kind in continuwuity sounds bots changedetection env; do
   ls -1t "$staging"/"$kind"-*.age 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
 done
 

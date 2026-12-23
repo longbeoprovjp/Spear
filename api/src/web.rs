@@ -234,7 +234,19 @@ fn should_alert(when_gone: bool, was: bool, now: bool) -> bool {
 /// Checks the Bots page form for a new web tracker. Returns (url, keyword, when).
 pub fn parse_request(config: &Value) -> Result<(String, String, &'static str), ApiError> {
     let bad = |m: &str| err(StatusCode::BAD_REQUEST, m);
-    let mut url = config["url"].as_str().unwrap_or_default().trim().to_string();
+    let url = parse_url(config["url"].as_str().unwrap_or_default())?;
+    let keyword: String = config["keyword"].as_str().unwrap_or_default().trim().chars().filter(|c| !c.is_control()).collect();
+    if keyword.is_empty() || keyword.chars().count() > MAX_KEYWORD_CHARS {
+        return Err(bad(&format!("give a word or phrase to look for, 1-{MAX_KEYWORD_CHARS} characters")));
+    }
+    let when = if config["when"].as_str() == Some("disappears") { "disappears" } else { "appears" };
+    Ok((url, keyword, when))
+}
+
+/// A link typed on the Bots page: https:// added if missing, then checked like any link.
+pub fn parse_url(input: &str) -> Result<String, ApiError> {
+    let bad = |m: &str| err(StatusCode::BAD_REQUEST, m);
+    let mut url = input.trim().to_string();
     if url.is_empty() || url.chars().count() > MAX_URL_CHARS {
         return Err(bad("paste the link of the page to watch"));
     }
@@ -243,12 +255,7 @@ pub fn parse_request(config: &Value) -> Result<(String, String, &'static str), A
     }
     let parsed = reqwest::Url::parse(&url).map_err(|_| bad("that isn't a valid link"))?;
     check_url(&parsed).map_err(|e| bad(&e))?;
-    let keyword: String = config["keyword"].as_str().unwrap_or_default().trim().chars().filter(|c| !c.is_control()).collect();
-    if keyword.is_empty() || keyword.chars().count() > MAX_KEYWORD_CHARS {
-        return Err(bad(&format!("give a word or phrase to look for, 1-{MAX_KEYWORD_CHARS} characters")));
-    }
-    let when = if config["when"].as_str() == Some("disappears") { "disappears" } else { "appears" };
-    Ok((parsed.to_string(), keyword, when))
+    Ok(parsed.to_string())
 }
 
 /// Builds the new tracker's settings, room topic and first message, after loading the page once

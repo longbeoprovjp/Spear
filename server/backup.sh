@@ -77,11 +77,19 @@ if docker volume inspect "$bots_volume" >/dev/null 2>&1; then
     tar czf "/backup/bots-$stamp.tar.gz" -C /data .
 fi
 
+# Page change bot: Changedetection's watches and page history (JSON + text files).
+changes_volume="${project}_spear_changedetection"
+if docker volume inspect "$changes_volume" >/dev/null 2>&1; then
+  docker run --rm -v "$changes_volume":/data:ro -v "$BACKUP_DIR":/backup "$TAR_IMAGE" \
+    tar czf "/backup/changedetection-$stamp.tar.gz" -C /data .
+fi
+
 # Prune: keep the newest $KEEP of each kind.
 ls -1t "$BACKUP_DIR"/continuwuity-*.tar.gz 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
 ls -1t "$BACKUP_DIR"/env-* 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
 ls -1t "$BACKUP_DIR"/sounds-*.tar.gz 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
 ls -1t "$BACKUP_DIR"/bots-*.tar.gz 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
+ls -1t "$BACKUP_DIR"/changedetection-*.tar.gz 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
 
 echo "$(date -Is) backup done: $(du -h "$BACKUP_DIR/continuwuity-$stamp.tar.gz" | cut -f1) -> $BACKUP_DIR"
 

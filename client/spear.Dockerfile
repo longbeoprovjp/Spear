@@ -35,7 +35,7 @@ ENV NODE_OPTIONS=--max_old_space_size=4096
 RUN npm run build
 
 ## Serve
-FROM nginx:1.31.5-alpine
+FROM nginx:1.31.11-alpine
 COPY --from=cinny /src/dist /app
 COPY --from=cinny /src/docker-nginx.conf /etc/nginx/conf.d/default.conf
 RUN rm -rf /usr/share/nginx/html \

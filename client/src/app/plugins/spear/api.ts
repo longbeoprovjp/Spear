@@ -254,6 +254,8 @@ export type Tracker = {
     keyword?: string;
     when?: 'appears' | 'disappears';
     present?: boolean;
+    selector?: string;
+    every?: number;
   };
 };
 export type BotsOverview = {

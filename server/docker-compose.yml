@@ -4,7 +4,7 @@
 
 services:
   livekit:
-    image: livekit/livekit-server:v1.13.10
+    image: livekit/livekit-server:v1.14.1
     network_mode: host
     command: --config /etc/livekit.yaml
     environment:
@@ -59,7 +59,7 @@ services:
 
   # MatrixRTC authorization: checks you're a real user on our homeserver, hands out LiveKit tokens.
   lk-jwt-service:
-    image: ghcr.io/element-hq/lk-jwt-service:0.10.0
+    image: ghcr.io/element-hq/lk-jwt-service:0.10.1
     network_mode: host
     environment:
       LIVEKIT_JWT_BIND: 127.0.0.1:8081
@@ -114,6 +114,9 @@ services:
       # Watch Together cleanup: token of a server-admin bot account that deletes watch rooms
       # once everyone has left the call (api/src/watch.rs). Empty = rooms are kept.
       SPEAR_WATCHBOT_TOKEN: ${SPEAR_WATCHBOT_TOKEN:-}
+      # "Page changes" bot (api/src/changes.rs): the changedetection service below. Set it empty
+      # in .env to turn the bot off. Its API key is read from its datastore (mounted below).
+      SPEAR_CHANGEDETECTION_URL: ${SPEAR_CHANGEDETECTION_URL-http://127.0.0.1:5011}
     # Docker access lets the API start/stop game servers. This is root-equivalent on the
     # host if the API were compromised, so the API only ever acts on the games listed in
     # games.json (admin-only file) and on containers named spear-game-<id>.
@@ -127,9 +130,41 @@ services:
       - ./game-pictures:/etc/spear/game-pictures:ro
       - spear_sounds:/var/lib/spear/sounds
       - spear_bots:/var/lib/spear/bots
+      - spear_changedetection:/var/lib/changedetection:ro
       # Caddy's access log, read for the Security page (admins only).
       - caddy_logs:/var/log/caddy:ro
     restart: unless-stopped
+
+  # Checks web pages for the "Page changes" bot. Only spear-api talks to it: it listens on
+  # 127.0.0.1 (no LAN, no tailnet) and has no login of its own, so never publish it. It refuses to
+  # fetch private addresses; it may only *notify* private ones, which is how it reaches spear-api's
+  # hook (only spear-api sets notification links). Plain fetcher, no browser.
+  changedetection:
+    image: ghcr.io/dgtlmoon/changedetection.io:0.71.4
+    network_mode: host
+    # Same unprivileged user as spear-api, which reads the API key from the datastore (the file
+    # is mode 600). changedetection-init hands the volume to that user first.
+    user: "65534:65534"
+    depends_on:
+      changedetection-init:
+        condition: service_completed_successfully
+    environment:
+      LISTEN_HOST: 127.0.0.1
+      PORT: "5011"
+      ALLOW_NOTIFICATION_DESTINATION_IANA_PRIVATE: "true"
+      FETCH_WORKERS: "2"
+    volumes:
+      - spear_changedetection:/datastore
+    restart: unless-stopped
+
+  changedetection-init:
+    image: ghcr.io/dgtlmoon/changedetection.io:0.71.4
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["chown", "-R", "65534:65534", "/datastore"]
+    volumes:
+      - spear_changedetection:/datastore
+    restart: "no"
 
   caddy:
     # caddy:2.11.9 plus the DuckDNS plugin (see caddy.Dockerfile)
@@ -174,6 +209,7 @@ volumes:
   caddy_logs:
   spear_sounds:
   spear_bots:
+  spear_changedetection:
   caddy_data:
   caddy_config:
   continuwuity_data:

@@ -1,8 +1,9 @@
 //! spear-api: runs the backends for the Games page (games.rs, which also posts game server news in chat), the soundboard (sounds.rs) and GIF
-//! search (gifs.rs), the link-safety check (links.rs) the Bots page (bots.rs, steam.rs, web.rs) and Watch Together cleanup (watch.rs). Callers are identified by their Matrix access token (auth.rs).
+//! search (gifs.rs), the link-safety check (links.rs) the Bots page (bots.rs, steam.rs, web.rs, changes.rs) and Watch Together cleanup (watch.rs). Callers are identified by their Matrix access token (auth.rs).
 
 mod auth;
 mod bots;
+mod changes;
 mod games;
 mod gifs;
 mod http;
@@ -95,6 +96,7 @@ async fn main() {
     steam::spawn(app.bots.clone());
     watch::spawn(app.watch.clone());
     web::spawn(app.bots.clone());
+    changes::spawn(app.bots.clone());
     games::spawn(app.clone());
 
     let addr: SocketAddr = env::var("SPEAR_API_ADDR")
@@ -127,6 +129,7 @@ async fn main() {
         .route("/api/bots/trackers/{id}", patch(bots::update).delete(bots::remove))
         .route("/api/bots/trackers/{id}/join", post(bots::join))
         .route("/api/bots/steam/join", get(bots::steam_join))
+        .route("/api/bots/changes/hook/{id}", post(changes::hook))
         .route("/api/watch/bot", get(watch::bot))
         .route("/api/watch/uploads", post(watch::report_upload))
         .with_state(app);

@@ -37,21 +37,35 @@ function RoomUnread({ roomId }: { roomId: string }) {
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const KIND_LABEL: Record<string, string> = { steam: 'Steam', web: 'Web page' };
+const KIND_LABEL: Record<string, string> = { steam: 'Steam', web: 'Web page', changes: 'Page changes' };
+
+/** How often the page change bot checks, in minutes (the server accepts only these). */
+const CHANGES_EVERY: { minutes: string; label: string }[] = [
+  { minutes: '15', label: '15 min' },
+  { minutes: '60', label: 'Hourly' },
+  { minutes: '360', label: 'Every 6 h' },
+  { minutes: '1440', label: 'Daily' },
+];
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
 
 /** One line under a bot's name: what kind it is and what it watches. */
 function describe(t: Tracker): string {
   const kind = KIND_LABEL[t.kind] ?? t.kind;
   if (t.kind === 'steam' && t.config.persona) return `${kind} · tracking ${t.config.persona}`;
   if (t.kind === 'web' && t.config.url && t.config.keyword) {
-    let host = t.config.url;
-    try {
-      host = new URL(t.config.url).host;
-    } catch {
-      // keep the full link
-    }
     const when = t.config.when === 'disappears' ? 'gone from' : 'on';
-    return `${kind} · “${t.config.keyword}” ${when} ${host}`;
+    return `${kind} · “${t.config.keyword}” ${when} ${hostOf(t.config.url)}`;
+  }
+  if (t.kind === 'changes' && t.config.url) {
+    const part = t.config.selector ? ` (${t.config.selector})` : '';
+    return `${kind} · ${hostOf(t.config.url)}${part}`;
   }
   return kind;
 }
@@ -104,6 +118,7 @@ function SetupForm({ bot, onDone }: { bot: BotKind; onDone: (t: Tracker) => void
   const mx = useMatrixClient();
   const [visibility, setVisibility] = useState<BotVisibility>('private');
   const [webWhen, setWebWhen] = useState<'appears' | 'disappears'>('appears');
+  const [changesEvery, setChangesEvery] = useState('60');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -113,10 +128,9 @@ function SetupForm({ bot, onDone }: { bot: BotKind; onDone: (t: Tracker) => void
     const field = (n: string) => (form.elements.namedItem(n) as HTMLInputElement | null)?.value.trim() ?? '';
     const steam = bot.kind === 'steam';
     const name = field('botName');
-    const kindConfig: Record<string, string> =
-      bot.kind === 'web'
-        ? { url: field('webUrl'), keyword: field('webKeyword'), when: webWhen }
-        : { profile: field('steamProfile') };
+    let kindConfig: Record<string, string> = { profile: field('steamProfile') };
+    if (bot.kind === 'web') kindConfig = { url: field('webUrl'), keyword: field('webKeyword'), when: webWhen };
+    if (bot.kind === 'changes') kindConfig = { url: field('changesUrl'), selector: field('changesSelector'), every: changesEvery };
     setBusy(true);
     setError(undefined);
     try {
@@ -204,6 +218,41 @@ function SetupForm({ bot, onDone }: { bot: BotKind; onDone: (t: Tracker) => void
             <Text size="T200" priority="300">
               Checked every 15 minutes. Works on pages that show their text without logging in; shops that
               load everything with scripts, or block bots, may not work. The bot tells you when you create it.
+            </Text>
+          </Box>
+        </>
+      )}
+      {bot.kind === 'changes' && (
+        <>
+          <Box direction="Column" gap="100">
+            <Text size="L400">Page to watch</Text>
+            <Input name="changesUrl" size="400" radii="300" variant="SurfaceVariant" placeholder="https://shop.example/item" required disabled={busy} />
+          </Box>
+          <Box direction="Column" gap="100">
+            <Text size="L400">Only this part (optional)</Text>
+            <Input name="changesSelector" size="400" radii="300" variant="SurfaceVariant" maxLength={200} placeholder="e.g. .price or #stock" disabled={busy} />
+            <Text size="T200" priority="300">
+              A CSS selector, to ignore ads and dates elsewhere on the page. Leave empty to watch the whole page.
+            </Text>
+          </Box>
+          <Box direction="Column" gap="100">
+            <Text size="L400">Check</Text>
+            <Box gap="200" wrap="Wrap">
+              {CHANGES_EVERY.map((e) => (
+                <Chip
+                  key={e.minutes}
+                  radii="Pill"
+                  variant={changesEvery === e.minutes ? 'Primary' : 'Secondary'}
+                  aria-pressed={changesEvery === e.minutes}
+                  onClick={() => !busy && setChangesEvery(e.minutes)}
+                >
+                  <Text size="T200">{e.label}</Text>
+                </Chip>
+              ))}
+            </Box>
+            <Text size="T200" priority="300">
+              The bot posts the lines that changed. Works on pages that show their text without logging in;
+              pages that load everything with scripts may not work.
             </Text>
           </Box>
         </>
