@@ -31,10 +31,28 @@ self-hosting, networking and Rust on.
 | ![Four people in a voice room, cameras off](assets/screenshots/voice-call.jpg) | ![Explore Community: the server's public rooms and spaces, each with View](assets/screenshots/explore.jpg) |
 | **Gallery** | **Soundboard** |
 | ![Gallery page: every picture shared in the channels, with filters](assets/screenshots/gallery.jpg) | ![Soundboard page with four clips](assets/screenshots/soundboard.jpg) |
-| **Game servers** | **Bots** |
-| ![Game Servers page: Minecraft, Terraria and Valheim tiles with Start buttons](assets/screenshots/games.jpg) | ![Bots page: add a web page watcher, and a bot someone shared](assets/screenshots/bots.jpg) |
+| **Games** | **Bots** |
+| ![Games page: games to play together in the browser, and Minecraft, Terraria and Valheim servers with Start buttons](assets/screenshots/games.jpg) | ![Bots page: add a web page watcher, and a bot someone shared](assets/screenshots/bots.jpg) |
+| **Quick tour** | **Phone** |
+| ![The quick tour new members are offered, here explaining spaces](assets/screenshots/tour.jpg) | <img src="assets/screenshots/phone.jpg" alt="The same channel on a phone" width="260"> |
 
-<p align="center"><img src="assets/screenshots/phone.jpg" alt="The same channel on a phone" width="300"><br><b>Phone</b></p>
+### Desktop app
+
+<p align="center"><img src="assets/screenshots/desktop-app.png" alt="The Spear desktop app on Linux: a voice call with four people" width="900"></p>
+
+Spear in its own window on Linux. It adds what a browser tab can't: a tray icon, starting at login, system
+notifications and **Share with GPU**, screen sharing encoded by your graphics card. Everything that reaches into
+your system is off until you switch it on in its settings. Its code isn't in this repository yet.
+
+<p align="center"><img src="assets/screenshots/desktop-settings.jpg" alt="Desktop app settings: server, tray, start at login, notifications, GPU sharing quality and memory use" width="420"></p>
+
+### Native app (currently being built)
+
+<p align="center"><img src="assets/screenshots/native-app.png" alt="The native Spear app, signed in, with spaces on the left and the room list" width="900"></p>
+
+A lightweight client written in Rust (Slint) for chat, calls and screen sharing, aimed at using far less memory
+than a browser or an Electron app. The full feature set stays in the web and desktop apps. It is still being built,
+and its code isn't in this repository yet.
 
 ## How it works
 
