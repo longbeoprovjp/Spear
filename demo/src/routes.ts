@@ -162,7 +162,7 @@ export class DemoApi {
     const p = ctx.url.pathname.replace(/^.*?\/api\//, '/');
     const { method } = ctx;
     if (p === '/sounds' && method === 'GET') {
-      return json(200, { sounds: this.sounds.map(({ file, ...rest }) => rest), me: ME, admin: true, max_bytes: 1_048_576 });
+      return json(200, { sounds: this.sounds.map(({ file, ...rest }) => rest), me: ME, admin: false, max_bytes: 1_048_576 });
     }
     if (p === '/sounds' && method === 'POST') {
       const id = `s${Date.now().toString(36)}`;
@@ -196,11 +196,15 @@ export class DemoApi {
       return json(200, { ok: true });
     }
     if (p.startsWith('/gifs/search')) {
-      // No GIF service in the demo: offer the demo's own pictures instead.
-      const pics = ['sunset.jpg', 'lake.jpg', 'night.jpg', 'forest.jpg', 'desert.jpg', 'snow.jpg'];
-      const results = pics.map((f) => {
-        const r = { url: this.mediaUrl(f), width: 960, height: 600, size: 40_000, mime: 'image/jpeg' };
-        return { id: f, title: f.replace('.jpg', ''), preview: r, full: r };
+      // No GIF service in the demo: the demo's own GIFs (demo/make-gifs.py). Empty search = all of them.
+      const GIFS: [string, string][] = [
+        ['gg', 'gg good game win'], ['lol', 'lol funny laugh haha'], ['hype', 'hype party celebrate yay'],
+        ['nice', 'nice good great cool'], ['brb', 'brb wait loading back'], ['omg', 'omg wow what shock'],
+      ];
+      const q = (ctx.url.searchParams.get('q') ?? '').trim().toLowerCase();
+      const results = GIFS.filter(([, words]) => !q || q.split(/\s+/).some((w) => words.includes(w))).map(([id]) => {
+        const r = { url: this.mediaUrl(`gif-${id}.gif`), width: 320, height: 200, size: 50_000, mime: 'image/gif' };
+        return { id, title: id.toUpperCase(), preview: r, full: r };
       });
       return json(200, { results, has_next: false, page: 1 });
     }

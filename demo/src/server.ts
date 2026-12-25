@@ -176,7 +176,6 @@ export class DemoServer {
     this.sendState(id, creator, 'm.room.create', '', create, tick());
     this.setMember(id, creator, 'join', tick());
     const users: Json = { [creator]: 100 };
-    if (creator !== ME && o.join !== false) users[ME] = 50;
     this.sendState(id, creator, 'm.room.power_levels', '', {
       users,
       users_default: 0,
@@ -306,7 +305,7 @@ export class DemoServer {
     for (const t of r.timeline.slice(idx + 1)) {
       if (t.ev.sender === ME || t.ev.type !== 'm.room.message') continue;
       count += 1;
-      if (String(t.ev.content.body ?? '').toLowerCase().includes('alice')) highlight += 1;
+      if (String(t.ev.content.body ?? '').toLowerCase().includes('guest')) highlight += 1;
     }
     return { notification_count: count, highlight_count: highlight };
   }

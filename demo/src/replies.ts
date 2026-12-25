@@ -4,7 +4,7 @@ import type { DemoServer, MEvent } from './server';
 import { ME } from './seed';
 
 const LINES: [RegExp, string[]][] = [
-  [/\b(hi|hey|hello|yo|sup)\b/i, ['Hey! 👋', 'Hi Alice!', 'Heyyy', 'Hello hello']],
+  [/\b(hi|hey|hello|yo|sup)\b/i, ['Hey! 👋', 'Welcome!', 'Heyyy', 'Hello hello']],
   [/game|play|valheim|minecraft|terraria/i, ["I'm down for a game", 'Start the server from the Games page, I can join in 10', 'Only if we finish the swamp this time 😅']],
   [/call|voice|hangout|join/i, ["I'm in Hangout already, come say hi", 'Joining in a sec', 'Give me 5 minutes']],
   [/pic|photo|picture|image|look/i, ['Wow, that looks great', 'Where was that?', 'Saving that one 😍']],

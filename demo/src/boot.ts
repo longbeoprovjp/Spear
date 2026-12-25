@@ -1,4 +1,4 @@
-// Spear demo: runs before the app. Signs the visitor in as Alice on the in-page demo server, and
+// Spear demo: runs before the app. Signs the visitor in as a guest on the in-page demo server, and
 // routes every request the app makes to it: nothing is sent anywhere, and a reload starts over.
 import { MatrixClient } from 'matrix-js-sdk';
 import { DemoServer, HttpError, MEvent } from './server';
