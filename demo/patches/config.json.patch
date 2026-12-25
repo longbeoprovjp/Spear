@@ -1,0 +1,47 @@
+--- a/config.json
++++ b/config.json
+@@ -1,31 +1,25 @@
+ {
+-  "defaultHomeserver": 1,
+-  "homeserverList": ["converser.eu", "matrix.org", "mozilla.org", "unredacted.org", "xmr.se"],
+-  "allowCustomHomeservers": true,
+-
++  "defaultHomeserver": 0,
++  "homeserverList": [
++    "spear.demo"
++  ],
++  "allowCustomHomeservers": false,
+   "featuredCommunities": {
+     "openAsDefault": false,
+     "spaces": [
+-      "#cinny:matrix.org",
+-      "#community:matrix.org",
+-      "#space:unredacted.org",
+-      "#librewolf-community:matrix.org",
+-      "#stickers-and-emojis:tastytea.de",
+-      "#videogames:waywardinn.com",
+-      "#science-space:matrix.org",
+-      "#libregaming-games:tchncs.de",
+-      "#mathematics-on:matrix.org"
++      "#weekend-crew:spear.demo"
+     ],
+     "rooms": [
+-      "#tuwunel:grin.hu",
+-      "#freesoftware:matrix.org",
+-      "#gentoo:matrix.org"
++      "#photography:spear.demo",
++      "#speedrunners:spear.demo",
++      "#cooking:spear.demo"
+     ],
+-    "servers": ["matrixrooms.info", "matrix.org", "mozilla.org", "unredacted.org"]
++    "servers": [
++      "spear.demo"
++    ]
+   },
+-
+   "hashRouter": {
+-    "enabled": false,
++    "enabled": true,
+     "basename": "/"
+   }
+ }

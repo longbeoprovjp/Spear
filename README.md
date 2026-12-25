@@ -6,6 +6,9 @@ A self-hosted, end-to-end encrypted, Discord-style chat server for a group of fr
 voice and video calls, 1440p120 screen sharing, a soundboard, GIFs, a media gallery, game servers and bots.
 Friends only need a browser.
 
+**[Try the live demo](https://longbeoprovjp.github.io/Spear/demo/)**: the real web app with made-up friends, running
+entirely in your browser ([about the demo](demo/README.md)).
+
 It is built from open-source parts: [Matrix](https://matrix.org) (the chat protocol),
 [continuwuity](https://continuwuity.org) (the Matrix server), [Cinny](https://github.com/cinnyapp/cinny) (the web
 client, forked here), [Element Call](https://github.com/element-hq/element-call) (calls, forked here) and

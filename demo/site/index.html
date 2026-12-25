@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spear: your own Discord-style chat server</title>
+<meta name="description" content="A self-hosted, end-to-end encrypted, Discord-style chat server for a group of friends: text channels, voice and video calls, screen sharing, a soundboard, a gallery, game servers and bots.">
+<link rel="icon" href="img/spear-icon.svg" type="image/svg+xml">
+<meta property="og:title" content="Spear">
+<meta property="og:description" content="Your own Discord-style chat server: end-to-end encrypted, self-hosted, free.">
+<meta property="og:image" content="img/chat.jpg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><img src="img/spear-icon.svg" alt="" width="28" height="28"> Spear</a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#apps">Apps</a>
+    <a href="#host">Self-host</a>
+    <a href="demo/">Live demo</a>
+    <a href="https://github.com/longbeoprovjp/Spear" rel="noopener">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero">
+  <img class="mark" src="img/spear-icon.svg" alt="Spear icon" width="96" height="96">
+  <h1>Your own Discord-style chat server</h1>
+  <p class="lead">Text channels, voice and video calls, 1440p screen sharing, a soundboard, a shared gallery,
+  game servers and bots. End-to-end encrypted, running on a PC you own. Your friends only need a browser.</p>
+  <p class="cta">
+    <a class="btn primary" href="demo/">Try the live demo</a>
+    <a class="btn" href="#host">Host your own</a>
+    <a class="btn ghost" href="https://github.com/longbeoprovjp/Spear" rel="noopener">Code on GitHub</a>
+  </p>
+  <p class="small">The demo is the real web app with made-up friends. It runs entirely in your browser: nothing you type or share leaves it.</p>
+  <figure class="shot big"><img src="img/chat.jpg" width="1440" height="900" alt="A Spear text channel: messages, a shared picture with reactions, a reply and the member list"></figure>
+</section>
+
+<section id="features">
+  <h2>Everything a group of friends uses</h2>
+  <div class="grid">
+    <article><h3>Channels and spaces</h3><p>Text channels grouped into spaces, replies, reactions, pictures and GIFs. Channels are end-to-end encrypted by default.</p></article>
+    <article><h3>Voice, video, screen sharing</h3><p>Drop-in voice rooms with video and screen sharing up to 1440p at 120 fps, through your own media server.</p></article>
+    <article><h3>Soundboard</h3><p>Short clips anyone can play in a call. Upload your own from the Soundboard page.</p></article>
+    <article><h3>Gallery</h3><p>Every picture, GIF, video and link shared in your channels on one page, with filters.</p></article>
+    <article><h3>Games</h3><p>Start Minecraft, Terraria or Valheim servers from the Games page, or play browser games together beside the call.</p></article>
+    <article><h3>Bots</h3><p>Web page watchers that post when something changes, and a Steam bot that says who's playing what.</p></article>
+  </div>
+</section>
+
+<section class="gallery">
+  <figure><img src="img/voice-call.jpg" width="1440" height="900" alt="Four people in a voice room" loading="lazy"><figcaption>Voice rooms</figcaption></figure>
+  <figure><img src="img/games.jpg" width="1440" height="900" alt="Games page with game servers" loading="lazy"><figcaption>Games</figcaption></figure>
+  <figure><img src="img/gallery.jpg" width="1440" height="900" alt="Gallery of shared pictures" loading="lazy"><figcaption>Gallery</figcaption></figure>
+  <figure><img src="img/explore.jpg" width="1440" height="900" alt="Explore Community: public rooms and spaces" loading="lazy"><figcaption>Public rooms</figcaption></figure>
+  <figure><img src="img/soundboard.jpg" width="1440" height="900" alt="Soundboard with four clips" loading="lazy"><figcaption>Soundboard</figcaption></figure>
+  <figure><img src="img/bots.jpg" width="1440" height="900" alt="Bots page" loading="lazy"><figcaption>Bots</figcaption></figure>
+</section>
+
+<section id="apps">
+  <h2>Use it anywhere</h2>
+  <div class="apps">
+    <article>
+      <img src="img/phone.jpg" width="780" height="1688" alt="Spear on a phone" loading="lazy" class="phone">
+      <h3>Web app</h3>
+      <p>Open your server's address in any browser, on a computer or a phone, and add it to the home screen.</p>
+    </article>
+    <article>
+      <img src="img/desktop-app.png" width="1440" height="936" alt="The Spear desktop app in a voice call" loading="lazy">
+      <h3>Desktop app <span class="tag">in testing</span></h3>
+      <p>Spear in its own window, with a tray icon, start at login, notifications and screen sharing encoded by your graphics card. Linux now, Windows next.</p>
+    </article>
+    <article>
+      <img src="img/native-app.png" width="1440" height="956" alt="The native Spear app" loading="lazy">
+      <h3>Native app <span class="tag">being built</span></h3>
+      <p>A lightweight client written in Rust for chat, calls and screen sharing, made to use far less memory than a browser.</p>
+    </article>
+  </div>
+</section>
+
+<section id="host">
+  <h2>Host your own</h2>
+  <p>Spear runs on one PC at home in Docker. A small cloud relay makes it reachable from the internet, even behind
+  an apartment NAT, without opening ports at home.</p>
+  <ol class="steps">
+    <li><b>Get a Linux PC</b> with Docker and a free DuckDNS name. An old desktop is plenty for a group of friends.</li>
+    <li><b>Clone the repository</b> and run <code>server/setup.sh</code>: it writes the settings with fresh secrets.</li>
+    <li><b>Start it</b> with <code>docker compose up -d --build</code>, then <code>./go-public.sh</code> gets the certificate and makes your admin account.</li>
+  </ol>
+  <p><a class="btn" href="https://github.com/longbeoprovjp/Spear#run-it" rel="noopener">Full guide on GitHub</a></p>
+  <p class="small">Built on open-source parts: Matrix, continuwuity, Cinny, Element Call and LiveKit, plus a Rust
+  service, spear-api, for everything Matrix doesn't do. Licensed AGPL-3.0.</p>
+</section>
+</main>
+
+<footer>
+  <p>Spear · <a href="https://github.com/longbeoprovjp/Spear" rel="noopener">Source code</a> · AGPL-3.0 ·
+  The demo is a modified <a href="https://github.com/cinnyapp/cinny" rel="noopener">Cinny</a> (AGPL-3.0); its full source, with our changes, is in the repository
+  (<a href="https://github.com/longbeoprovjp/Spear/tree/main/demo" rel="noopener">demo/</a>).</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,48 @@
+# Builds the website (demo/site) and the live demo (the real web client with an in-browser demo server,
+# see demo/README.md) and publishes them on GitHub Pages.
+name: website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - demo/**
+      - client/**
+      - assets/**
+      - scripts/fork.sh
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the site and the demo
+        run: SPEAR_DEMO_BASE="/${{ github.event.repository.name }}/demo/" sh demo/build.sh "$PWD/site-out"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site-out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

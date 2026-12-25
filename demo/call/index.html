@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Call (demo)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: #ececef; font: 14px/1.4 Inter, system-ui, sans-serif; overflow: hidden; }
+  body.light { color: #1b1b1f; }
+  #grid { position: absolute; inset: 16px 16px 16px 16px; display: grid; gap: 12px; align-content: center; }
+  .tile { position: relative; background: #1f1f23; border-radius: 14px; overflow: hidden; aspect-ratio: 16 / 9;
+    display: flex; align-items: center; justify-content: center; outline: 3px solid transparent; transition: outline-color .15s; }
+  body.light .tile { background: #e6e6ea; }
+  .tile.speaking { outline-color: #5ee08f; }
+  .tile img.avatar { width: 30%; max-width: 120px; aspect-ratio: 1; border-radius: 50%; object-fit: cover; }
+  .tile video, .tile img.screen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .tile video.screen { object-fit: contain; background: #000; }
+  .name { position: absolute; left: 10px; bottom: 10px; background: rgba(0,0,0,.55); color: #fff; padding: 3px 9px;
+    border-radius: 8px; font-size: 12px; display: flex; gap: 6px; align-items: center; }
+  .name .mic { opacity: .9; }
+  .note { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: rgba(30,30,36,.9); color: #ececef;
+    border: 1px solid #3a3a42; padding: 6px 12px; border-radius: 10px; font-size: 12px; white-space: nowrap; z-index: 2; }
+  /* Buttons the app clicks for us (same test ids as Element Call). Kept out of sight. */
+  .hidden-controls { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="note" id="note">Demo call: your friends are made up. Your camera or screen stays on this computer.</div>
+<div id="grid"></div>
+<!-- The app hides the leave button's grandparent (Element Call's control bar), so keep these two levels deep. -->
+<div class="hidden-controls"><div>
+  <button data-testid="settings-bottom-left" id="settings"></button>
+  <button id="reactions"></button>
+  <button data-testid="incall_leave" id="leave"></button>
+  <button data-testid="incall_screenshare" data-kind="secondary" id="share"></button>
+  <input type="radio" name="layout" value="grid" id="grid-btn" checked>
+  <input type="radio" name="layout" value="spotlight" id="spot-btn">
+</div></div>
+<script>
+(() => {
+  const q = new URLSearchParams(location.search);
+  const widgetId = q.get('widgetId');
+  const parentOrigin = q.get('parentUrl') || location.origin;
+  const me = q.get('userId');
+  const device = q.get('deviceId');
+  const roomId = q.get('roomId');
+  const myKey = `_${me}_${device}`;
+  const MEDIA = new URL('../../demo-media/', location.href).href;
+  if (q.get('theme') === 'light') document.body.classList.add('light');
+
+  const pending = new Map();
+  let reqN = 0;
+  const post = (msg) => window.parent.postMessage(msg, parentOrigin);
+  const request = (action, data) => new Promise((resolve) => {
+    reqN += 1;
+    const requestId = `demo-${Date.now()}-${reqN}`;
+    pending.set(requestId, resolve);
+    post({ api: 'fromWidget', widgetId, requestId, action, data });
+  });
+
+  const CAPS = [
+    `org.matrix.msc2762.timeline:${roomId}`,
+    `org.matrix.msc2762.state:${roomId}`,
+    'org.matrix.msc2762.receive.state_event:m.room.member',
+    'org.matrix.msc2762.receive.state_event:org.matrix.msc3401.call.member',
+    `org.matrix.msc2762.send.state_event:org.matrix.msc3401.call.member#${myKey}`,
+  ];
+
+  // ---- who is in the call ----
+  const members = new Map();   // user id -> { name, avatar }
+  const calls = new Map();     // state key -> { sender, content, ts }
+  const avatarUrl = (mxc) => (mxc && mxc.startsWith('mxc://') ? MEDIA + mxc.slice(mxc.lastIndexOf('/') + 1) : '');
+  let media = { audio: true, video: false };
+  let camStream = null;
+  let screenStream = null;
+  let joined = false;
+
+  function takeEvent(ev) {
+    if (!ev || ev.room_id && ev.room_id !== roomId) return;
+    if (ev.type === 'm.room.member') {
+      members.set(ev.state_key, { name: ev.content?.displayname || ev.state_key, avatar: avatarUrl(ev.content?.avatar_url) });
+    } else if (ev.type === 'org.matrix.msc3401.call.member' && ev.state_key !== myKey) {
+      calls.set(ev.state_key, { sender: ev.sender, content: ev.content || {}, ts: ev.origin_server_ts });
+    }
+  }
+
+  function people() {
+    const list = [];
+    const seen = new Set([me]);
+    calls.forEach((c) => {
+      if (!c.content || !c.content.application || seen.has(c.sender)) return;
+      seen.add(c.sender);
+      list.push(c.sender);
+    });
+    return list;
+  }
+
+  const grid = document.getElementById('grid');
+  function render() {
+    const others = people();
+    const n = others.length + 1 + (screenStream ? 1 : 0);
+    const cols = n <= 1 ? 1 : n <= 4 ? 2 : 3;
+    grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    const rows = Math.ceil(n / cols);
+    grid.style.maxWidth = `calc((100vh - 32px - ${(rows - 1) * 12}px) / ${rows} * 16 / 9 * ${cols} + ${(cols - 1) * 12}px)`;
+    grid.style.margin = '0 auto';
+    grid.innerHTML = '';
+    if (screenStream) grid.appendChild(tile({ id: 'screen', name: 'Your screen', stream: screenStream, screen: true }));
+    grid.appendChild(tile({ id: me, name: `${(members.get(me) || {}).name || 'You'} (you)`, avatar: (members.get(me) || {}).avatar, stream: media.video ? camStream : null, muted: !media.audio }));
+    others.forEach((u) => grid.appendChild(tile({ id: u, name: (members.get(u) || {}).name || u, avatar: (members.get(u) || {}).avatar })));
+  }
+
+  function tile({ id, name, avatar, stream, muted, screen }) {
+    const t = document.createElement('div');
+    t.className = 'tile';
+    t.dataset.user = id;
+    if (stream) {
+      const v = document.createElement('video');
+      v.autoplay = true; v.muted = true; v.playsInline = true; v.srcObject = stream;
+      if (screen) v.className = 'screen';
+      else v.style.transform = 'scaleX(-1)';
+      t.appendChild(v);
+    } else {
+      const img = document.createElement('img');
+      img.className = 'avatar'; img.alt = ''; img.src = avatar || MEDIA + 'avatar-alice.png';
+      t.appendChild(img);
+    }
+    const label = document.createElement('div');
+    label.className = 'name';
+    label.innerHTML = `<span class="mic">${muted ? '🔇' : '🎙️'}</span><span></span>`;
+    label.lastChild.textContent = name;
+    t.appendChild(label);
+    return t;
+  }
+
+  // Someone talks now and then, so the call looks alive.
+  setInterval(() => {
+    const tiles = [...grid.querySelectorAll('.tile')].filter((t) => t.dataset.user !== me && t.dataset.user !== 'screen');
+    tiles.forEach((t) => t.classList.remove('speaking'));
+    if (tiles.length && Math.random() < 0.7) tiles[Math.floor(Math.random() * tiles.length)].classList.add('speaking');
+  }, 1400);
+
+  // ---- joining and leaving ----
+  async function start() {
+    for (const type of ['m.room.member', 'org.matrix.msc3401.call.member']) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await request('org.matrix.msc2876.read_events', { type, state_key: true, limit: 100 });
+      (res && res.events || []).forEach(takeEvent);
+    }
+    join();
+  }
+
+  async function join() {
+    joined = true;
+    await request('send_event', {
+      type: 'org.matrix.msc3401.call.member',
+      state_key: myKey,
+      content: {
+        application: 'm.call', call_id: '', scope: 'm.room', device_id: device, expires: 4 * 60 * 60 * 1000,
+        focus_active: { type: 'livekit', focus_selection: 'oldest_membership' },
+        foci_preferred: [{ type: 'livekit', livekit_alias: roomId, livekit_service_url: 'https://spear.demo/livekit/jwt' }],
+      },
+      room_id: roomId,
+    });
+    request('io.element.join', {});
+    request('io.element.device_mute', { audio_enabled: media.audio, video_enabled: media.video });
+    render();
+  }
+
+  async function leave() {
+    if (!joined) return;
+    joined = false;
+    stopStream(camStream); camStream = null;
+    stopStream(screenStream); screenStream = null;
+    await request('send_event', { type: 'org.matrix.msc3401.call.member', state_key: myKey, content: {}, room_id: roomId });
+    request('im.vector.hangup', {});
+  }
+
+  const stopStream = (s) => s && s.getTracks().forEach((t) => t.stop());
+
+  async function setMedia(want) {
+    if (typeof want.audio_enabled === 'boolean') media.audio = want.audio_enabled;
+    if (typeof want.video_enabled === 'boolean' && want.video_enabled !== media.video) {
+      media.video = want.video_enabled;
+      if (media.video) {
+        try {
+          camStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        } catch {
+          media.video = false;
+        }
+      } else {
+        stopStream(camStream); camStream = null;
+      }
+    }
+    render();
+    return { audio_enabled: media.audio, video_enabled: media.video };
+  }
+
+  const shareBtn = document.getElementById('share');
+  shareBtn.addEventListener('click', async () => {
+    if (screenStream) {
+      stopStream(screenStream); screenStream = null;
+      shareBtn.dataset.kind = 'secondary';
+      render();
+      return;
+    }
+    try {
+      screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      screenStream.getVideoTracks()[0].addEventListener('ended', () => {
+        screenStream = null; shareBtn.dataset.kind = 'secondary'; render();
+      });
+      shareBtn.dataset.kind = 'primary';
+      render();
+    } catch {
+      // the visitor said no
+    }
+  });
+  document.getElementById('leave').addEventListener('click', leave);
+
+  // ---- soundboard ----
+  const playing = [];
+  function playSound(b64) {
+    const a = document.createElement('audio');
+    a.src = `data:audio/wav;base64,${b64}`;
+    document.body.appendChild(a);
+    playing.push(a);
+    a.addEventListener('ended', () => a.remove());
+    a.play().catch(() => {});
+  }
+
+  // ---- messages from the app ----
+  window.addEventListener('message', async (e) => {
+    const msg = e.data;
+    if (!msg || msg.widgetId !== widgetId) return;
+    if (msg.api === 'fromWidget' && msg.response !== undefined) {
+      const done = pending.get(msg.requestId);
+      if (done) { pending.delete(msg.requestId); done(msg.response); }
+      return;
+    }
+    if (msg.api !== 'toWidget') return;
+    const reply = (response) => post({ ...msg, response });
+    const d = msg.data || {};
+    switch (msg.action) {
+      case 'capabilities':
+        reply({ capabilities: CAPS });
+        break;
+      case 'notify_capabilities':
+        reply({});
+        setTimeout(start, 200);
+        break;
+      case 'supported_api_versions':
+        reply({ supported_versions: ['0.0.1', '0.0.2', 'org.matrix.msc2762', 'org.matrix.msc2762_update_state', 'org.matrix.msc2871', 'org.matrix.msc2876', 'org.matrix.msc3819'] });
+        break;
+      case 'send_event':
+        takeEvent(d);
+        reply({});
+        if (joined) render();
+        break;
+      case 'update_state':
+        (d.state || []).forEach(takeEvent);
+        reply({});
+        if (joined) render();
+        break;
+      case 'io.element.device_mute': {
+        const state = await setMedia(d);
+        reply(state);
+        request('io.element.device_mute', state);
+        break;
+      }
+      case 'im.vector.hangup':
+        reply({});
+        leave();
+        break;
+      case 'io.spear.play_sound':
+        playSound(d.audio);
+        reply({});
+        break;
+      case 'io.spear.stop_sounds':
+        playing.forEach((a) => { a.pause(); a.remove(); });
+        playing.length = 0;
+        reply({});
+        break;
+      case 'theme_change':
+        document.body.classList.toggle('light', d.name === 'light');
+        reply({});
+        break;
+      default:
+        reply({});
+    }
+  });
+
+  setTimeout(() => document.getElementById('note').remove(), 9000);
+  if (document.readyState === 'complete') setTimeout(() => request('content_loaded', {}), 50);
+  else window.addEventListener('load', () => setTimeout(() => request('content_loaded', {}), 50));
+})();
+</script>
+</body>
+</html>

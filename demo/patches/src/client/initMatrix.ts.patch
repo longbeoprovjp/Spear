@@ -1,0 +1,39 @@
+--- a/src/client/initMatrix.ts
++++ b/src/client/initMatrix.ts
+@@ -1,4 +1,4 @@
+-import { createClient, MatrixClient, IndexedDBStore, IndexedDBCryptoStore } from 'matrix-js-sdk';
++import { createClient, MatrixClient } from 'matrix-js-sdk';
+ 
+ import { cryptoCallbacks } from './secretStorageKeys';
+ import { clearNavToActivePathStore } from '../app/state/navToActivePath';
+@@ -12,28 +12,18 @@
+ };
+ 
+ export const initClient = async (session: Session): Promise<MatrixClient> => {
+-  const indexedDBStore = new IndexedDBStore({
+-    indexedDB: global.indexedDB,
+-    localStorage: global.localStorage,
+-    dbName: 'web-sync-store',
+-  });
+-
+-  const legacyCryptoStore = new IndexedDBCryptoStore(global.indexedDB, 'crypto-store');
+-
++  // Spear demo: everything in memory, so each visit starts fresh with the demo server.
+   const mx = createClient({
+     baseUrl: session.baseUrl,
+     accessToken: session.accessToken,
+     userId: session.userId,
+-    store: indexedDBStore,
+-    cryptoStore: legacyCryptoStore,
+     deviceId: session.deviceId,
+     timelineSupport: true,
+     cryptoCallbacks: cryptoCallbacks as any,
+     verificationMethods: ['m.sas.v1'],
+   });
+ 
+-  await indexedDBStore.startup();
+-  await mx.initRustCrypto();
++  await mx.initRustCrypto({ useIndexedDB: false });
+ 
+   mx.setMaxListeners(50);
+ 

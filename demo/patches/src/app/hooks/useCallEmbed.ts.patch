@@ -1,0 +1,15 @@
+--- a/src/app/hooks/useCallEmbed.ts
++++ b/src/app/hooks/useCallEmbed.ts
+@@ -128,8 +128,10 @@
+     const container = containerViewRef.current;
+     if (!embedEl || !container) return;
+ 
+-    embedEl.style.top = `${container.offsetTop}px`;
+-    embedEl.style.left = `${container.offsetLeft}px`;
++    // Spear demo: the app sits below the demo bar, so place the call by its spot on screen.
++    const box = container.getBoundingClientRect();
++    embedEl.style.top = `${box.top}px`;
++    embedEl.style.left = `${box.left}px`;
+     embedEl.style.width = `${container.clientWidth}px`;
+     embedEl.style.height = `${container.clientHeight}px`;
+   }, [callEmbedRef, containerViewRef]);

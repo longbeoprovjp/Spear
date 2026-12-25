@@ -48,3 +48,6 @@ element-call/dist/
 /.idea/
 *.swp
 .DS_Store
+
+# ---- the website build (demo/build.sh) ----
+demo/out/
