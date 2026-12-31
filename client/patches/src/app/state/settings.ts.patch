@@ -1,5 +1,5 @@
 diff --git a/src/app/state/settings.ts b/src/app/state/settings.ts
-index 91fde6b..22d8c97 100644
+index 91fde6b..e851250 100644
 --- a/src/app/state/settings.ts
 +++ b/src/app/state/settings.ts
 @@ -18,6 +18,9 @@ export type DateFormat =
@@ -32,3 +32,13 @@ index 91fde6b..22d8c97 100644
  
    hour24Clock: false,
    dateFormatString: 'D MMM YYYY',
+@@ -114,7 +123,8 @@ export const makeSettingsAtom = (userId: string): SettingsAtom => {
+       }
+       // end of migration
+ 
+-      return getLocalStorageItem<Settings>(key, migrateSettings);
++      // Spear: settings saved by an older version lack the newer options.
++      return { ...defaultSettings, ...getLocalStorageItem<Settings>(key, migrateSettings) };
+     },
+     (key, settings) => {
+       setLocalStorageItem(key, settings);
