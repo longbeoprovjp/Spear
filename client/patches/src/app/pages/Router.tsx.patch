@@ -1,5 +1,5 @@
 diff --git a/src/app/pages/Router.tsx b/src/app/pages/Router.tsx
-index 9c48746..ac02067 100644
+index 9c48746..579db9b 100644
 --- a/src/app/pages/Router.tsx
 +++ b/src/app/pages/Router.tsx
 @@ -38,6 +38,11 @@ import {
@@ -14,7 +14,7 @@ index 9c48746..ac02067 100644
  } from './paths';
  import { getExploreFeaturedPath, getInboxNotificationsPath, getSpaceLobbyPath } from './pathUtils';
  import { ClientBindAtoms, ClientLayout, ClientRoot } from './client';
-@@ -64,6 +69,10 @@ import { UserRoomProfileRenderer } from '../components/UserRoomProfileRenderer';
+@@ -64,11 +69,16 @@ import { UserRoomProfileRenderer } from '../components/UserRoomProfileRenderer';
  import { CreateRoomModalRenderer } from '../features/create-room';
  import { HomeCreateRoom } from './client/home/CreateRoom';
  import { Create } from './client/create';
@@ -25,7 +25,23 @@ index 9c48746..ac02067 100644
  import { CreateSpaceModalRenderer } from '../features/create-space';
  import { SearchModalRenderer } from '../features/search';
  import { CallStatusRenderer } from '../features/call-status';
-@@ -233,6 +242,11 @@ export const createRouter = (clientConfig: ClientConfig, screenSize: ScreenSize)
+ import { CallEmbedProvider } from '../components/CallEmbedProvider';
+-import { AccountSelector, ClientAccountSelector } from './AccountSelector';
++import { ClientAccountSelector } from './AccountSelector';
++import { SpearStart } from './SpearStart';
+ 
+ export const createRouter = (clientConfig: ClientConfig, screenSize: ScreenSize) => {
+   const { hashRouter } = clientConfig;
+@@ -76,7 +86,7 @@ export const createRouter = (clientConfig: ClientConfig, screenSize: ScreenSize)
+ 
+   const routes = createRoutesFromElements(
+     <Route>
+-      <Route index element={<AccountSelector />} />
++      <Route index element={<SpearStart />} />
+       <Route element={<AuthRoot />}>
+         <Route path={LOGIN_PATH} element={<Login />} />
+         <Route path={REGISTER_PATH} element={<Register />} />
+@@ -233,6 +243,11 @@ export const createRouter = (clientConfig: ClientConfig, screenSize: ScreenSize)
              <Route path={_FEATURED_PATH} element={<FeaturedRooms />} />
              <Route path={_SERVER_PATH} element={<PublicRooms />} />
            </Route>

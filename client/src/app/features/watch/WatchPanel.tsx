@@ -14,9 +14,12 @@ import { useCallMembers, useCallSession } from '../../hooks/useCall';
 import { encryptFile, getMxIdLocalPart } from '../../utils/matrix';
 import { inspectLink } from '../../plugins/spear/linkSafety';
 import {
+  addItem,
   expectedPosition,
+  MAX_QUEUE,
   newItemId,
   parseWatchUrl,
+  QUEUE_FULL,
   useWatchSync,
   WatchItem,
 } from '../../plugins/spear/watch';
@@ -65,7 +68,7 @@ function WatchPlayerPanel({ room, isWatcher }: { room: string; isWatcher: (userI
   const members = useRoomMembersAPI();
   const mx = useClient();
   const me = mx.session.userId;
-  const { state, update, latest } = useWatchSync(mx, room, isWatcher);
+  const { state, update, latest, catchUp } = useWatchSync(mx, room, isWatcher);
   const player = useRef<PlayerHandle>(null);
   const ready = useRef(false);
   const quietUntil = useRef(0);
@@ -74,6 +77,7 @@ function WatchPlayerPanel({ room, isWatcher }: { room: string; isWatcher: (userI
   const [now, setNow] = useState({ time: 0, duration: 0, playing: false });
   const [blocked, setBlocked] = useState(false);
   const [error, setError] = useState<string>();
+  const [sendError, setSendError] = useState<string>();
   const [scrub, setScrub] = useState<number>();
   const [upload, setUpload] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -139,18 +143,28 @@ function WatchPlayerPanel({ room, isWatcher }: { room: string; isWatcher: (userI
 
   const position = () => player.current?.time() ?? (state ? expectedPosition(state) : 0);
 
-  const playItem = (next: WatchItem, queue = state?.queue ?? []) =>
-    update({ item: next, queue: queue.filter((q) => q.id !== next.id), position: next.start ?? 0, playing: true });
+  const change = (patch: Parameters<typeof update>[0], onFailure?: () => void) => {
+    setSendError(undefined);
+    update(patch).catch(() => {
+      setSendError("That didn't reach the others: the chat server didn't answer. Please try again.");
+      onFailure?.();
+    });
+  };
 
-  const add = (next: WatchItem, now2 = false) => {
-    if (!state?.item || now2) playItem(next);
-    else update({ queue: [...state.queue, next] });
+  const playItem = (next: WatchItem, queue = latest.current?.queue ?? []) =>
+    change({ item: next, queue: queue.filter((q) => q.id !== next.id), position: next.start ?? 0, playing: true });
+
+  const add = (next: WatchItem, now2 = false, onFailure?: () => void) => {
+    const patch = addItem(latest.current, next, now2);
+    if (!patch) return false;
+    change(patch, onFailure);
+    return true;
   };
 
   const skip = () => {
     const [next, ...rest] = state?.queue ?? [];
     if (next) playItem(next, rest);
-    else update({ item: null, queue: [], playing: false, position: 0 });
+    else change({ item: null, queue: [], playing: false, position: 0 });
   };
 
   // Events from the player: anything not caused by us following the shared state is a user action.
@@ -160,14 +174,14 @@ function WatchPlayerPanel({ room, isWatcher }: { room: string; isWatcher: (userI
       follow();
     },
     onPlay: () => {
-      if (!quiet() && latest.current && !latest.current.playing) update({ playing: true, position: position() });
+      if (!quiet() && latest.current && !latest.current.playing) change({ playing: true, position: position() });
     },
     onPause: () => {
-      if (!quiet() && latest.current?.playing) update({ playing: false, position: position() });
+      if (!quiet() && latest.current?.playing) change({ playing: false, position: position() });
     },
     onSeek: (t: number) => {
       const s = latest.current;
-      if (!quiet() && s && Math.abs(t - expectedPosition(s)) > 2) update({ position: t });
+      if (!quiet() && s && Math.abs(t - expectedPosition(s)) > 2) change({ position: t });
     },
     onEnded: () => {
       const s = latest.current;
@@ -179,8 +193,9 @@ function WatchPlayerPanel({ room, isWatcher }: { room: string; isWatcher: (userI
         const cur = latest.current;
         if (cur && cur.seq === seq && cur.item?.id === endedId) {
           const [next, ...rest] = cur.queue;
-          if (next) playItem(next, rest);
-          else update({ playing: false, position: 0, item: null });
+          // Not undone when sending fails: going back would play the end of this one again and again.
+          const patch = next ? addItem({ ...cur, queue: rest }, next, true) : { playing: false, position: 0, item: null };
+          if (patch) update(patch, false).catch(() => undefined);
         }
       }, 300 + Math.random() * 1200);
     },
@@ -206,14 +221,23 @@ function WatchPlayerPanel({ room, isWatcher }: { room: string; isWatcher: (userI
       }
     }
     setError(undefined);
-    input.value = '';
-    add(parsed, playNow);
+    const link = input.value;
+    const added = add(parsed, playNow, () => {
+      if (!input.value) input.value = link;
+    });
+    if (added) input.value = '';
+    else setError(QUEUE_FULL);
   };
 
   const pickFile: ChangeEventHandler<HTMLInputElement> = async (evt) => {
     const file = evt.target.files?.[0];
     evt.target.value = '';
     if (!file) return;
+    const s = latest.current;
+    if (s?.item && s.queue.length >= MAX_QUEUE) {
+      setError(QUEUE_FULL);
+      return;
+    }
     setError(undefined);
     try {
       setUpload('Preparing…');
@@ -232,7 +256,8 @@ function WatchPlayerPanel({ room, isWatcher }: { room: string; isWatcher: (userI
         headers: { Authorization: `Bearer ${mx.session.accessToken ?? ''}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ room_id: room, mxc }),
       }).catch(() => undefined);
-      add({
+      await catchUp();
+      const added = add({
         id: newItemId(),
         kind: 'upload',
         title: file.name,
@@ -241,6 +266,7 @@ function WatchPlayerPanel({ room, isWatcher }: { room: string; isWatcher: (userI
         mimetype: file.type || 'video/mp4',
         enc: encrypted ? { ...encrypted.encInfo, url: mxc } : undefined,
       });
+      if (!added) setError(QUEUE_FULL);
     } catch (e) {
       setError(`Upload failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -299,7 +325,7 @@ function WatchPlayerPanel({ room, isWatcher }: { room: string; isWatcher: (userI
               radii="300"
               variant="Primary"
               aria-label={state?.playing ? 'Pause for everyone' : 'Play for everyone'}
-              onClick={() => update({ playing: !state?.playing, position: position() })}
+              onClick={() => change({ playing: !state?.playing, position: position() })}
             >
               <Icon size="100" src={state?.playing ? Icons.Pause : Icons.Play} filled />
             </IconButton>
@@ -319,12 +345,12 @@ function WatchPlayerPanel({ room, isWatcher }: { room: string; isWatcher: (userI
                 if (scrub === undefined) return;
                 hush();
                 player.current?.seek(scrub);
-                update({ position: scrub });
+                change({ position: scrub });
                 setScrub(undefined);
               }}
               onKeyUp={() => {
                 if (scrub === undefined) return;
-                update({ position: scrub });
+                change({ position: scrub });
                 setScrub(undefined);
               }}
               // index.css takes the bar away from every input; without it there is only a dot.
@@ -348,6 +374,11 @@ function WatchPlayerPanel({ room, isWatcher }: { room: string; isWatcher: (userI
       {error && (
         <Text size="T200" style={{ color: color.Critical.Main, flexShrink: 0 }}>
           {error}
+        </Text>
+      )}
+      {sendError && (
+        <Text size="T200" style={{ color: color.Critical.Main, flexShrink: 0 }}>
+          {sendError}
         </Text>
       )}
 
@@ -393,7 +424,7 @@ function WatchPlayerPanel({ room, isWatcher }: { room: string; isWatcher: (userI
               <Chip radii="Pill" variant="Secondary" onClick={() => playItem(q)}>
                 <Text size="T200">Play now</Text>
               </Chip>
-              <IconButton size="300" radii="300" variant="Surface" aria-label="Remove from queue" onClick={() => update({ queue: state.queue.filter((x) => x.id !== q.id) })}>
+              <IconButton size="300" radii="300" variant="Surface" aria-label="Remove from queue" onClick={() => change({ queue: state.queue.filter((x) => x.id !== q.id) })}>
                 <Icon size="50" src={Icons.Cross} />
               </IconButton>
             </Box>
@@ -434,5 +465,5 @@ export function WatchPanel({ roomId: room }: { roomId: string }) {
       </Box>
     );
   }
-  return <WatchPlayerPanel room={room} isWatcher={isWatcher} />;
+  return <WatchPlayerPanel key={room} room={room} isWatcher={isWatcher} />;
 }

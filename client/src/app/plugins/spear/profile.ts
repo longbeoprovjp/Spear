@@ -21,16 +21,20 @@ const listeners = new Set<() => void>();
 export async function fetchPronouns(mx: MatrixClient, userId: string): Promise<string> {
   const hit = cache.get(userId);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
-  let value = '';
   try {
     const res = await request<Record<string, unknown>>(mx, 'GET', fieldPath(userId));
     const v = res?.[PRONOUNS_FIELD];
-    value = typeof v === 'string' ? v.slice(0, PRONOUNS_MAX) : '';
-  } catch {
-    value = ''; // not set (404) or not available
+    const value = typeof v === 'string' ? v.slice(0, PRONOUNS_MAX) : '';
+    cache.set(userId, { value, at: Date.now() });
+    return value;
+  } catch (e) {
+    if (e instanceof MatrixError && (e.httpStatus === 404 || e.errcode === 'M_NOT_FOUND')) {
+      cache.set(userId, { value: '', at: Date.now() }); // none set
+      return '';
+    }
+    if (hit) return hit.value; // the last one we knew
+    throw e;
   }
-  cache.set(userId, { value, at: Date.now() });
-  return value;
 }
 
 export async function setMyPronouns(mx: MatrixClient, pronouns: string): Promise<void> {
@@ -53,9 +57,11 @@ export function useUserPronouns(userId: string): string {
   useEffect(() => {
     let alive = true;
     const load = () => {
-      fetchPronouns(mx, userId).then((v) => {
-        if (alive) setPronouns(v);
-      });
+      fetchPronouns(mx, userId)
+        .then((v) => {
+          if (alive) setPronouns(v);
+        })
+        .catch(() => undefined); // the card is fine without them
     };
     load();
     listeners.add(load);

@@ -46,7 +46,15 @@ beforeEach(() => {
   );
 });
 
+function deafen(deafened: boolean): void {
+  document.documentElement.toggleAttribute("data-spear-deafened", deafened);
+  act(() => {
+    document.dispatchEvent(new Event("spear-sound"));
+  });
+}
+
 afterEach(() => {
+  deafen(false);
   saveVolumes({ voices: 100, soundboard: 100, people: {} });
   vi.unstubAllGlobals();
 });
@@ -163,4 +171,35 @@ it("soundboard has its own volume; screen shares are left alone", () => {
   const share = mockAudioTrack({ source: "screenShareAudio" });
   play(share);
   expect(share.setVolume).not.toHaveBeenCalled();
+});
+
+it("disconnects boosted playback and leaves its element muted on return", () => {
+  saveVolumes({ voices: 170 });
+  const { track } = alice();
+  const audio = play(track).getByTestId("audio") as HTMLAudioElement;
+  deafen(true);
+  expect(track.detach).toHaveBeenCalledWith(audio);
+  deafen(false);
+  expect(track.attach).toHaveBeenCalledTimes(2);
+  expect(audio.muted).toBe(true);
+  const boost = vi.mocked(track.setAudioContext).mock.lastCall![1]![0] as GainNode;
+  expect(boost.gain.value).toBe(1.7);
+});
+
+it("holds back late tracks even when boosted while deafened", () => {
+  deafen(true);
+  const { track } = alice();
+  const clips = mockAudioTrack({ source: "unknown", trackName: "soundboard" });
+  play(track);
+  const clip = play(clips).container.querySelector("audio")!;
+  act(() => saveVolumes({ voices: 180, soundboard: 40 }));
+  expect(track.attach).not.toHaveBeenCalled();
+  expect(clips.attach).not.toHaveBeenCalled();
+  deafen(false);
+  expect(track.attach).toHaveBeenCalledTimes(1);
+  const boost = vi.mocked(track.setAudioContext).mock.lastCall![1]![0] as GainNode;
+  expect(boost.gain.value).toBe(1.8);
+  expect(clips.attach).toHaveBeenCalledWith(clip);
+  expect(clip.muted).toBe(false);
+  expect(clips.setVolume).toHaveBeenLastCalledWith(0.4);
 });

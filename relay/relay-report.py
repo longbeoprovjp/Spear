@@ -49,10 +49,11 @@ def read_conf():
 
 
 def ssh_summary(now):
-    out = subprocess.run(
+    run = subprocess.run(
         ["journalctl", "-u", "ssh", "-u", "sshd", "--since", "24 hours ago", "-o", "json", "--no-pager"],
         capture_output=True, text=True, check=False,
-    ).stdout
+    )
+    out = run.stdout
     # One sshd process per connection: count each failed connection once.
     fails = {}  # pid -> (ts, ip, user)
     accepted = []
@@ -90,6 +91,8 @@ def ssh_summary(now):
         f, l = first_last.get(ip, (ts, ts))
         first_last[ip] = (min(f, ts), max(l, ts))
     return {
+        # The rest of the report still counts, so say that the numbers can't be trusted.
+        **({"error": (run.stderr.strip() or f"journalctl exit code {run.returncode}")[:200]} if run.returncode else {}),
         "failed_24h": len(fails),
         "failed_last_hour": last_hour,
         "addresses": len(ips),

@@ -16,6 +16,8 @@ export type Game = {
   name: string;
   description: string;
   status: GameStatus;
+  /** The container runs, even while starting or failing its health check. */
+  up?: boolean;
   join: string;
   copy?: { label: string; value: string }[];
   message: string | null;

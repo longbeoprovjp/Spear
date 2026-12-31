@@ -258,10 +258,11 @@ export const isKeyFor = (action: KeyAction, evt: KeyEventLike): boolean => {
 };
 
 /** Whether letting go of this key ends a held combo (its main key, or one of its modifiers). */
-export const endsHold = (combo: string, evt: KeyEventLike): boolean => {
+export const endsHold = (combo: string, evt: KeyEventLike, heldCode?: string): boolean => {
   const key = evt.key === ' ' ? 'space' : evt.key.toLowerCase();
   const released = key === 'control' ? 'ctrl' : key;
   return (
+    (!!heldCode && evt.code === heldCode) ||
     released === mainKey(combo) ||
     modifiersOf(combo).includes(released) ||
     mainKey(pressedKey(evt) ?? '') === mainKey(combo)

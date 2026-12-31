@@ -159,6 +159,9 @@ pub struct GameStatus {
     description: String,
     /// stopped | installing | starting | running | stopping | needs_setup | error
     status: &'static str,
+    /// The container runs, also while it starts or fails its health check.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    up: bool,
     join: String,
     copy: Vec<CopyItem>,
     message: Option<String>,
@@ -320,6 +323,60 @@ pub fn spawn(app: Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
+
+    /// What the Games page gets for a game whose container Docker answers for like this.
+    async fn page(answer: &'static str, body: &'static str) -> Value {
+        let sock = std::env::temp_dir().join(format!("docker-{}.sock", crate::bots::new_id()));
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let docker = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let n = stream.read(&mut [0; 4096]).unwrap();
+            assert!(n > 0);
+            let length = body.len();
+            write!(
+                stream,
+                "HTTP/1.1 {answer}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+            )
+            .unwrap();
+        });
+        let mut games = Games::load("/nonexistent", sock.display().to_string(), "h".into());
+        games.catalog = serde_json::from_value(json!({ "games": [{
+            "id": "demo", "name": "Demo", "description": "", "image": "demo", "join": "h:1",
+        }] }))
+        .unwrap();
+        let status = serde_json::to_value(&games.statuses().await[0]).unwrap();
+        docker.join().unwrap();
+        std::fs::remove_file(&sock).unwrap();
+        status
+    }
+
+    #[tokio::test]
+    async fn status_says_what_docker_said() {
+        let running = |health: &str| {
+            format!(r#"{{"State":{{"Running":true,"Health":{{"Status":"{health}"}}}}}}"#).leak()
+        };
+        for (answer, body, status, up) in [
+            ("200 OK", running("healthy") as &str, "running", true),
+            ("200 OK", running("starting"), "starting", true),
+            ("200 OK", running("unhealthy"), "error", true),
+            ("200 OK", r#"{"State":{"Running":false}}"#, "stopped", false),
+            ("404 Not Found", "{}", "stopped", false),
+            ("403 Forbidden", "{}", "error", false),
+            ("500 Internal Server Error", "{}", "error", false),
+            ("200 OK", r#"{"State":{}}"#, "error", false),
+            ("200 OK", "not json", "error", false),
+        ] {
+            let game = page(answer, body).await;
+            assert_eq!(game["status"], status, "{answer} {body}");
+            assert_eq!(game["up"].as_bool().unwrap_or(false), up, "{answer} {body}");
+            assert_eq!(
+                game["message"].is_string(),
+                status == "error",
+                "{answer} {body}"
+            );
+        }
+    }
 
     #[test]
     fn five_taken_and_given_back_allows_sixth() {
@@ -773,15 +830,22 @@ impl Games {
         )
         .await;
         let running = match docker {
-            Ok(Ok(r)) if r.ok() => {
+            Ok(Ok(r)) if r.status == 404 => None,
+            Ok(Ok(r)) if !r.ok() => {
+                message = Some(format!("Docker answered with error {}", r.status));
+                None
+            }
+            Ok(Ok(r)) => {
                 let state = &r.json()["State"];
                 let health = state["Health"]["Status"].as_str().unwrap_or("none");
-                state["Running"]
-                    .as_bool()
-                    .unwrap_or(false)
-                    .then(|| health.to_owned())
+                match state["Running"].as_bool() {
+                    Some(running) => running.then(|| health.to_owned()),
+                    None => {
+                        message = Some("Docker gave an unreadable answer".into());
+                        None
+                    }
+                }
             }
-            Ok(Ok(_)) => None,
             Ok(Err(error)) => {
                 message = Some(format!("can't reach Docker: {error}"));
                 None
@@ -825,6 +889,7 @@ impl Games {
             running,
             mut message,
         } = runtime;
+        let up = running.is_some();
         let status = match (busy, running.as_deref()) {
             (Some(Busy::Installing), _) => "installing",
             (Some(Busy::Stopping), _) => "stopping",
@@ -854,6 +919,7 @@ impl Games {
             name: game.name.clone(),
             description: game.description.clone(),
             status,
+            up,
             join: fill_join(&game.join, &self.host),
             copy: game
                 .copy

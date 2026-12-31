@@ -15,7 +15,8 @@ import { readable } from './linkSafety';
 
 export const WATCH_EVENT = 'io.spear.watch';
 export const WATCH_ROOM_STATE = 'io.spear.watch_room';
-const MAX_QUEUE = 50;
+export const MAX_QUEUE = 50;
+export const QUEUE_FULL = `The queue is full (${MAX_QUEUE} items). Remove something first.`;
 
 export type WatchKind = 'youtube' | 'soundcloud' | 'file' | 'upload';
 
@@ -50,6 +51,20 @@ export type SyncedWatchState = WatchState & { ts: number; eventId?: string };
 
 export const newItemId = () => Math.random().toString(36).slice(2, 10);
 
+/** The change that adds an item: played at once when nothing is on, otherwise queued. Undefined = queue full. */
+export function addItem(state: SyncedWatchState | undefined, next: WatchItem, playNow = false) {
+  if (!state?.item || playNow) {
+    return {
+      item: next,
+      queue: (state?.queue ?? []).filter((q) => q.id !== next.id),
+      position: next.start ?? 0,
+      playing: true,
+    };
+  }
+  if (state.queue.length >= MAX_QUEUE) return undefined;
+  return { queue: [...state.queue, next] };
+}
+
 /** Server time minus performance.now(), which doesn't jump when the PC's clock is corrected. */
 let serverOffset: number | undefined;
 
@@ -68,6 +83,12 @@ export const expectedPosition = (s: SyncedWatchState, now = serverNow()): number
   s.playing ? s.position + Math.max(0, now - s.ts) / 1000 : s.position;
 
 const VIDEO_FILE = /\.(mp4|m4v|webm|ogv|ogg|mov|mp3|m4a|aac|wav|flac|opus)(\?|#|$)/i;
+
+/** A YouTube start time in seconds: "90", "90.5", "90s" or "1h2m3s". */
+const startSeconds = (t: string | null): number | undefined => {
+  const m = t?.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)(?:\.\d+)?s?)?$/);
+  return m?.[0] ? Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) : undefined;
+};
 
 /** Turns a pasted link into a playable item, or explains why it can't be played. */
 export function parseWatchUrl(raw: string, by: string): WatchItem | string {
@@ -91,8 +112,7 @@ export function parseWatchUrl(raw: string, by: string): WatchItem | string {
     }
     if (!videoId || !/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) return "Couldn't find the video in that YouTube link.";
     const t = u.searchParams.get('t') ?? u.searchParams.get('start');
-    const start = t ? parseInt(t, 10) : undefined;
-    return { id, kind: 'youtube', videoId, url: u.href, title: 'YouTube video', by, start: Number.isFinite(start) ? start : undefined };
+    return { id, kind: 'youtube', videoId, url: u.href, title: 'YouTube video', by, start: startSeconds(t) };
   }
   if (host === 'soundcloud.com') {
     if (u.pathname.split('/').filter(Boolean).length < 2) return 'Paste the link of a SoundCloud track or playlist.';
@@ -169,39 +189,62 @@ export const watchEventContent = (s: WatchState): WatchState & { positionMs: num
 export function useWatchSync(mx: ClientContext, room: string, isWatcher: (userId: string) => boolean) {
   const [state, setState] = useState<SyncedWatchState>();
   const current = useRef<SyncedWatchState>();
+  /** The newest state the chat server has, without our own changes that are still on their way. */
+  const confirmed = useRef<SyncedWatchState>();
+  const open = useRef(false);
   const watcher = useRef(isWatcher);
   watcher.current = isWatcher;
 
   const consider = useCallback((s: SyncedWatchState | undefined) => {
+    if (s?.eventId && wins(s, confirmed.current)) confirmed.current = s;
     if (s && wins(s, current.current)) {
       current.current = s;
       setState(s);
     }
   }, []);
 
-  // Initial state: the newest watch event in the loaded history, paging back a little if needed.
-  useEffect(() => {
-    let cancelled = false;
-    current.current = undefined;
-    setState(undefined);
-    (async () => {
+  /** Reads the newest watch event from the room's history, paging back a little if needed. */
+  const readNewest = useCallback(
+    async (cancelled: () => boolean) => {
       let from: string | undefined;
-      for (let page = 0; page < 6 && !cancelled; page += 1) {
+      let found = false;
+      for (let page = 0; page < 6 && !found; page += 1) {
         const result = await messages(mx, room, 100, from).catch(() => undefined);
-        if (!result || cancelled) break;
-        result.chunk.forEach((e) => consider(parseState(e)));
-        if (current.current || !result.end || result.end === from) break;
+        if (!result || cancelled()) return;
+        result.chunk.forEach((e) => {
+          const s = parseState(e);
+          found = found || !!s;
+          consider(s);
+        });
+        if (!result.end || result.end === from) return;
         from = result.end;
       }
-      if (!cancelled && !current.current) {
-        current.current = EMPTY(mx.session.userId);
-        setState(current.current);
+    },
+    [mx, room, consider]
+  );
+
+  // Initial state.
+  useEffect(() => {
+    let cancelled = false;
+    open.current = true;
+    current.current = undefined;
+    confirmed.current = undefined;
+    setState(undefined);
+    (async () => {
+      await readNewest(() => cancelled);
+      if (!cancelled && !confirmed.current) {
+        confirmed.current = EMPTY(mx.session.userId);
+        if (!current.current) {
+          current.current = confirmed.current;
+          setState(current.current);
+        }
       }
     })();
     return () => {
       cancelled = true;
+      open.current = false;
     };
-  }, [mx, room, consider]);
+  }, [mx, readNewest]);
 
   // Live updates (including our own, as soon as they're sent).
   useEffect(() => {
@@ -211,16 +254,33 @@ export function useWatchSync(mx: ClientContext, room: string, isWatcher: (userId
   }, [mx, room, consider]);
 
   const update = useCallback(
-    async (change: Partial<Omit<WatchState, 'v' | 'seq' | 'by'>>) => {
+    async (change: Partial<Omit<WatchState, 'v' | 'seq' | 'by'>>, undoOnFailure = true) => {
       const base = current.current ?? EMPTY(mx.session.userId);
       const next = nextWatchState(base, change, mx.session.userId);
       // Here at once, so a second quick click builds on this one instead of losing to it.
-      consider({ ...next, ts: serverNow() });
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await sendEvent(mx, room, WATCH_EVENT, watchEventContent(next));
+      const optimistic = { ...next, ts: serverNow() };
+      consider(optimistic);
+      try {
+        const { event_id: eventId } = await sendEvent(mx, room, WATCH_EVENT, watchEventContent(next));
+        // Confirmed before its event comes back, so undoing a later change doesn't undo this one too.
+        const sent = { ...optimistic, eventId };
+        if (wins(sent, confirmed.current)) confirmed.current = sent;
+      } catch (e) {
+        // Unless something newer came in meanwhile.
+        if (undoOnFailure && current.current === optimistic) {
+          current.current = confirmed.current;
+          setState(confirmed.current);
+        }
+        throw e;
+      }
     },
     [mx, room, consider]
   );
 
-  return { state, update, latest: current };
+  /** Reads the newest state again if the panel was closed meanwhile, e.g. during a long upload. */
+  const catchUp = useCallback(async () => {
+    if (!open.current) await readNewest(() => false);
+  }, [readNewest]);
+
+  return { state, update, latest: current, catchUp };
 }

@@ -1,10 +1,13 @@
 diff --git a/src/useCallViewKeyboardShortcuts.test.tsx b/src/useCallViewKeyboardShortcuts.test.tsx
-index fddba50..d602cdd 100644
+index fddba50..53322f8 100644
 --- a/src/useCallViewKeyboardShortcuts.test.tsx
 +++ b/src/useCallViewKeyboardShortcuts.test.tsx
-@@ -7,7 +7,7 @@ Please see LICENSE in the repository root for full details.
+@@ -5,9 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
+ Please see LICENSE in the repository root for full details.
+ */
  
- import { render } from "@testing-library/react";
+-import { render } from "@testing-library/react";
++import { fireEvent, render } from "@testing-library/react";
  import { type FC, useState } from "react";
 -import { expect, test, vi } from "vitest";
 +import { afterEach, expect, test, vi } from "vitest";
@@ -23,7 +26,7 @@ index fddba50..d602cdd 100644
  test("spacebar unmutes", async () => {
    const user = userEvent.setup();
    let muted = true;
-@@ -91,6 +96,38 @@ test("spacebar unmutes", async () => {
+@@ -91,6 +96,63 @@ test("spacebar unmutes", async () => {
    expect(muted).toBe(true);
  });
  
@@ -46,6 +49,31 @@ index fddba50..d602cdd 100644
 +  expect(setAudioEnabled).toHaveBeenCalledTimes(2);
 +});
 +
++test("releasing 1 with Shift down ends push to talk", () => {
++  const setAudioEnabled = vi.fn();
++  render(<TestComponent setAudioEnabled={setAudioEnabled} />);
++  localStorage.setItem("spear-keys", JSON.stringify({ callTalk: ["1"] }));
++  window.dispatchEvent(new StorageEvent("storage", { key: "spear-keys" }));
++
++  fireEvent.keyDown(document.body, { key: "1", code: "Digit1" });
++  fireEvent.keyDown(document.body, { key: "Shift", code: "ShiftLeft", shiftKey: true });
++  fireEvent.keyUp(document.body, { key: "!", code: "Digit1", shiftKey: true });
++  expect(setAudioEnabled.mock.calls).toEqual([[true], [false]]);
++});
++
++test("a repeat after blur is consumed without restarting push to talk", () => {
++  const setAudioEnabled = vi.fn();
++  render(<TestComponent setAudioEnabled={setAudioEnabled} />);
++  const space = { key: " ", code: "Space" };
++  fireEvent.keyDown(document.body, space);
++  fireEvent.blur(window);
++  expect(fireEvent.keyDown(document.body, { ...space, repeat: true })).toBe(false);
++  expect(setAudioEnabled.mock.calls).toEqual([[true], [false]]);
++  fireEvent.keyUp(document.body, space);
++  fireEvent.keyDown(document.body, space);
++  expect(setAudioEnabled).toHaveBeenNthCalledWith(3, true);
++});
++
 +test("blur while holding Space mutes", async (): Promise<void> => {
 +  const user = userEvent.setup();
 +  const setAudioEnabled = vi.fn();
@@ -62,7 +90,7 @@ index fddba50..d602cdd 100644
  test("spacebar prioritizes pressing a button", async () => {
    const user = userEvent.setup();
  
-@@ -138,6 +175,20 @@ test("raised hand can be sent via keyboard presses", async () => {
+@@ -138,6 +200,20 @@ test("raised hand can be sent via keyboard presses", async () => {
    expect(toggleHandRaised).toHaveBeenCalledOnce();
  });
  

@@ -186,8 +186,14 @@ fn page_text(html: &str) -> String {
     let mut i = 0;
     while let Some(lt) = lower[i..].find('<') {
         out.push_str(&html[i..i + lt]);
-        out.push(' ');
         let tag = &lower[i + lt..];
+        // As in browsers, only a letter, '/', '!' or '?' right after '<' starts a tag: "< $50" is text.
+        if !tag[1..].starts_with(|c: char| c.is_ascii_alphabetic() || "/!?".contains(c)) {
+            out.push('<');
+            i += lt + 1;
+            continue;
+        }
+        out.push(' ');
         let end_marker = if tag.starts_with("<script") {
             "</script"
         } else if tag.starts_with("<style") {
@@ -405,7 +411,10 @@ pub fn spawn(bots: Arc<Bots>) {
                             ),
                         ),
                     };
-                    bots.post(&t.room_id, &text, &html).await;
+                    // Not sent (the chat server is down): the next check tries again.
+                    if !bots.post(&t.room_id, &text, &html).await {
+                        continue;
+                    }
                 }
                 // Remember the new state either way, so the next change is noticed.
                 bots.set_config(&t.id, "present", json!(found.is_some()))
@@ -494,6 +503,19 @@ mod tests {
         );
         assert_eq!(page_text("plain text, no tags"), "plain text, no tags");
         assert_eq!(page_text("broken <b"), "broken");
+        // A less-than sign that doesn't start a tag is text.
+        for text in [
+            "Price < $50 — in stock",
+            "2 < 3 and 5 > 4",
+            "a <",
+            "<3 in stock",
+        ] {
+            assert_eq!(page_text(text), text);
+        }
+        assert_eq!(
+            page_text("<p>Price < $50</p><!-- x --><b>in stock</b>"),
+            "Price < $50 in stock"
+        );
         // A '>' inside a quoted attribute must not end the tag early: the comparison
         // operator stays hidden and only the visible text after the tag is kept.
         for open_tag in [

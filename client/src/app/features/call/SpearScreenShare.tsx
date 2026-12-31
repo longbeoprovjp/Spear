@@ -28,38 +28,20 @@ import {
 } from 'folds';
 import { CallEmbed } from '../../plugins/call';
 import { stopPropagation } from '../../utils/keyboard';
+import {
+  desktop,
+  Engine,
+  ENGINE_KEY,
+  gpuIsRunning,
+  GpuShareState,
+  QUALITY_KEY,
+  read,
+  readEngine,
+  toggleShare,
+  write,
+} from '../../plugins/spear/gpuShare';
 
-type GpuShareState = {
-  status: 'idle' | 'joining' | 'pick' | 'starting' | 'live' | 'stopping' | 'signin' | 'error';
-  message?: string;
-  width?: number;
-  height?: number;
-  fps?: number;
-  mbps?: number;
-};
-
-type SpearDesktop = {
-  /** Linux app with sound in its own share (older ones don't have it); used by Element Call. */
-  shareSound?: unknown;
-  gpuShare?: {
-    start: (roomId: string, quality: string) => Promise<GpuShareState>;
-    stop: () => Promise<GpuShareState>;
-    status: () => Promise<GpuShareState>;
-    onStatus: (callback: (state: GpuShareState) => void) => () => void;
-  };
-};
-
-const desktop = (): SpearDesktop | undefined =>
-  (window as unknown as { spearDesktop?: SpearDesktop }).spearDesktop;
-
-type Engine = 'cpu' | 'gpu';
 type Quality = { id: string; name: string; detail: string };
-
-const ENGINE_KEY = 'spear.screenShareWay';
-const QUALITY_KEY: Record<Engine, string> = {
-  cpu: 'spear.screenShareQuality',
-  gpu: 'spear.gpuShareQuality',
-};
 
 const QUALITIES: Record<Engine, Quality[]> = {
   cpu: [
@@ -83,25 +65,6 @@ const ENGINES: { id: Engine; name: string }[] = [
   { id: 'cpu', name: 'This app' },
   { id: 'gpu', name: 'Graphics card, no sound' },
 ];
-
-const read = (key: string, fallback: string): string => {
-  try {
-    return localStorage.getItem(key) ?? fallback;
-  } catch {
-    return fallback;
-  }
-};
-
-const write = (key: string, value: string) => {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // private mode: the choice lasts until the page closes
-  }
-};
-
-const readEngine = (hasGpu: boolean): Engine =>
-  hasGpu && read(ENGINE_KEY, 'cpu') === 'gpu' ? 'gpu' : 'cpu';
 
 function gpuText(state: GpuShareState): string | undefined {
   switch (state.status) {
@@ -245,25 +208,17 @@ export function SpearScreenShare({
     return gpuShare.onStatus(setGpu);
   }, [gpuShare]);
 
-  const gpuRunning = !['idle', 'signin', 'error'].includes(gpu.status);
+  const gpuRunning = gpuIsRunning(gpu);
   const gpuBusy = ['joining', 'pick', 'starting', 'stopping'].includes(gpu.status);
   const sharing = screenshare || gpuRunning;
 
   // A click stops whatever is sharing; when nothing is, it starts the chosen way.
   const toggle = () => {
-    if (gpuShare && gpuRunning) {
-      gpuShare
-        .stop()
-        .then(setGpu)
-        .catch(() => undefined);
-    } else if (screenshare || !gpuShare || readEngine(true) === 'cpu') {
-      callEmbed.control.toggleScreenshare();
-    } else {
-      gpuShare
-        .start(callEmbed.roomId, read(QUALITY_KEY.gpu, 'best'))
-        .then(setGpu)
-        .catch(() => undefined);
-    }
+    toggleShare(callEmbed, screenshare)
+      .then((state) => {
+        if (state) setGpu(state);
+      })
+      .catch(() => undefined);
   };
 
   let variant: 'Success' | 'Critical' | 'Surface' = 'Surface';

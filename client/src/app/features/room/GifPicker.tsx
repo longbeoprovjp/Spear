@@ -80,6 +80,7 @@ export function GifPicker({
       setResults((r) => r.concat(res.results));
       setPage(res.page);
       setHasNext(res.has_next);
+      setError(undefined);
     } catch (e) {
       if (seq === searchSeq.current) setError(e instanceof Error ? e.message : String(e));
     } finally {

@@ -22,6 +22,7 @@ import { SequenceCard } from '../../../components/sequence-card';
 import { SequenceCardStyle } from '../styles.css';
 import { useClient } from '../../../hooks/useClient';
 import { getSecurityReport, SecurityKind, SecurityReport } from '../../../plugins/spear/api';
+import { relayState } from './relayState';
 
 const RANGES = [
   { hours: 24, label: '24 hours' },
@@ -103,10 +104,11 @@ const ago = (s: number) => {
   return `${Math.round(s / 3600)} h ago`;
 };
 
-/** How old a relay report may be before we say the relay or tunnel may be down. */
-const REPORT_STALE_S = 15 * 60;
-/** WireGuard renews keys about every 2 minutes while traffic flows; keepalive keeps it busy. */
-const HANDSHAKE_OK_S = 3 * 60;
+const TUNNEL = {
+  connected: { text: '● Connected', color: color.Success.Main },
+  disconnected: { text: '● Not connected', color: color.Critical.Main },
+  unknown: { text: '● Unknown (no recent report)', color: color.Warning.Main },
+};
 
 function RelaySection({ relay, now }: { relay: SecurityReport['relay']; now: number }) {
   if (!relay.enabled) {
@@ -120,11 +122,7 @@ function RelaySection({ relay, now }: { relay: SecurityReport['relay']; now: num
     );
   }
   const r = relay.report;
-  const age = relay.received ? now - relay.received : undefined;
-  const stale = age === undefined || age > REPORT_STALE_S;
-  const peer = r?.wireguard.peers?.[0];
-  const hsAge = peer?.latest_handshake && r ? r.generated - peer.latest_handshake : undefined;
-  const tunnelOk = !!r?.wireguard.up && hsAge !== undefined && hsAge < HANDSHAKE_OK_S;
+  const { age, stale, peer, hsAge, tunnel } = relayState(relay, now);
 
   return (
     <>
@@ -134,16 +132,13 @@ function RelaySection({ relay, now }: { relay: SecurityReport['relay']; now: num
             ⚠{' '}
             {age === undefined
               ? 'No report from the relay since the server last restarted. The first one arrives within 5 minutes.'
-              : `The relay hasn't reported for ${ago(age)}. The relay or the tunnel may be down.`}
+              : `The relay last reported ${ago(age)}. The relay or the tunnel may be down.`}
           </Text>
         )}
         {r && (
           <>
-            <Text
-              size="T300"
-              style={{ color: tunnelOk ? color.Success.Main : color.Critical.Main }}
-            >
-              {tunnelOk ? '● Connected' : '● Not connected'}
+            <Text size="T300" style={{ color: TUNNEL[tunnel].color }}>
+              {TUNNEL[tunnel].text}
               <Text as="span" size="T300" priority="300">
                 {' '}
                 ({r.wireguard.up ? `interface ${r.wireguard.interface}` : r.wireguard.error})
@@ -171,6 +166,12 @@ function RelaySection({ relay, now }: { relay: SecurityReport['relay']; now: num
 
       {r && (
         <>
+          {r.ssh.error && (
+            <Text size="T300" style={{ color: color.Warning.Main }}>
+              ⚠ The relay couldn&apos;t read its SSH log, so these numbers are incomplete:{' '}
+              {r.ssh.error}
+            </Text>
+          )}
           <Box gap="200" wrap="Wrap">
             <Stat
               label="SSH login attempts (24 h)"
