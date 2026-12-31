@@ -1,0 +1,27 @@
+diff --git a/sdk/src/media-backend/livekit/livekitOptions.ts b/sdk/src/media-backend/livekit/livekitOptions.ts
+index 7b8da0c..8fda638 100644
+--- a/sdk/src/media-backend/livekit/livekitOptions.ts
++++ b/sdk/src/media-backend/livekit/livekitOptions.ts
+@@ -15,6 +15,7 @@ import {
+   VideoPreset as VideoPresetClass,
+ } from "livekit-client";
+ 
++import { spear } from "./spear";
+ import { defaultMediaQuality, type MediaQuality } from "../../config";
+ 
+ /**
+@@ -118,10 +119,12 @@ export function buildLiveKitOptions(mediaQuality?: MediaQuality): RoomOptions {
+ 
+   return {
+     // automatically manage subscribed video quality
+-    adaptiveStream: true,
++    // Keep normal calls streaming in background tabs. Watch rooms only
++    // subscribe to visible video, measured in physical screen pixels.
++    adaptiveStream: spear ? (spear.watchRoom ? { pixelDensity: "screen" } : false) : true,
+ 
+     // optimize publishing bandwidth and CPU for published tracks
+-    dynacast: true,
++    dynacast: spear?.watchRoom ?? true,
+ 
+     // capture settings
+     videoCaptureDefaults: {

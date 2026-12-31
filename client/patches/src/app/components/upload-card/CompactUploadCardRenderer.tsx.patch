@@ -1,0 +1,13 @@
+diff --git a/src/app/components/upload-card/CompactUploadCardRenderer.tsx b/src/app/components/upload-card/CompactUploadCardRenderer.tsx
+index e1d11b7..8b6898f 100644
+--- a/src/app/components/upload-card/CompactUploadCardRenderer.tsx
++++ b/src/app/components/upload-card/CompactUploadCardRenderer.tsx
+@@ -85,7 +85,7 @@ export function CompactUploadCardRenderer({
+       {upload.status === UploadStatus.Success ? (
+         <>
+           <Text size="H6" truncate>
+-            {file.name}
++            {(file instanceof File ? file.name : 'attachment')}
+           </Text>
+           <Icon style={{ color: color.Success.Main }} src={Icons.Check} size="100" />
+         </>

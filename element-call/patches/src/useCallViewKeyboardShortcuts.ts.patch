@@ -1,0 +1,157 @@
+diff --git a/src/useCallViewKeyboardShortcuts.ts b/src/useCallViewKeyboardShortcuts.ts
+index 27d9bc5..3a227a0 100644
+--- a/src/useCallViewKeyboardShortcuts.ts
++++ b/src/useCallViewKeyboardShortcuts.ts
+@@ -10,6 +10,7 @@ import { logger } from "matrix-js-sdk/lib/logger";
+ 
+ import { useEventTarget } from "./useEvents";
+ import { useRootElement } from "./RootElementContext";
++import { endsHold, isKeyFor, pressedKey } from "./keybinds";
+ import {
+   type ReactionOption,
+   ReactionSet,
+@@ -59,9 +60,13 @@ const mayReceiveSpaceKeyEvents = (): boolean => {
+   return activeElement.tagName.toLowerCase() !== "button";
+ };
+ 
+-const KeyToReactionMap: Record<string, ReactionOption> = Object.fromEntries(
+-  ReactionSet.slice(0, ReactionsRowSize).map((r, i) => [(i + 1).toString(), r]),
+-);
++const ReactionActions = [
++  "callReact1",
++  "callReact2",
++  "callReact3",
++  "callReact4",
++  "callReact5",
++] as const;
+ 
+ /**
+  * Sets up the call's keyboard shortcuts.
+@@ -76,11 +81,14 @@ const KeyToReactionMap: Record<string, ReactionOption> = Object.fromEntries(
+  * @param toggleAudio - triggered on (m)
+  * @param toggleVideo - triggered on (v)
+  * @param setAudioEnabled - push to talk behavior controlled via (space)
+- * @param sendReaction - triggered on (1,2,3,...)
++ * @param sendReaction - triggered on (1,2,3,4,5)
+  * @param toggleHandRaised - triggered on (h)
+- * Additionally this method listens to the (escape) key to trigger the onBackButtonPressed callback, which is used to navigate to pip in the native app.
++ * Additionally this method listens to the (escape) key to trigger the
++ * onBackButtonPressed callback, which is used to navigate to pip in the
++ * native app.
+  *
+- * Note: This function incorrectly assumes that there is a camera and microphone, which is not always the case.
++ * Note: This function incorrectly assumes that there is a camera and
++ * microphone, which is not always the case.
+  */
+ // TODO: Make sure that this module is resilient when it comes to camera/microphone availability!
+ export function useCallViewKeyboardShortcuts(
+@@ -90,8 +98,8 @@ export function useCallViewKeyboardShortcuts(
+   sendReaction: ((reaction: ReactionOption) => void) | null,
+   toggleHandRaised: (() => void) | null,
+ ): void {
+-  const spacebarHeld = useRef(false);
+   const rootElement = useRootElement();
++  const heldCombo = useRef<string | null>(null);
+ 
+   // Listened for on the root rather than on what has focus, so that the user
+   // need not focus anything in particular for a shortcut to work: a key pressed
+@@ -103,36 +111,43 @@ export function useCallViewKeyboardShortcuts(
+     useCallback(
+       (event: KeyboardEvent) => {
+         if (focusIsClaimed()) return;
+-        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+-          return;
+ 
+-        if (event.key === "m") {
++        if (isKeyFor("callMute", event)) {
+           event.preventDefault();
+-          logger.info("Keyboard shortcut: toggle audio");
+-          toggleAudio?.();
+-        } else if (event.key === "v") {
++          if (!event.repeat) toggleAudio?.();
++        } else if (isKeyFor("callVideo", event)) {
+           event.preventDefault();
+-          logger.info("Keyboard shortcut: toggle video");
+-          toggleVideo?.();
+-        } else if (event.key === " " && mayReceiveSpaceKeyEvents()) {
++          if (!event.repeat) toggleVideo?.();
++        } else if (isKeyFor("callTalk", event)) {
++          const combo = pressedKey(event);
++          if (combo === undefined) return;
++          if (combo === "space" && !mayReceiveSpaceKeyEvents()) return;
+           event.preventDefault();
+-          if (!spacebarHeld.current) {
+-            spacebarHeld.current = true;
+-            logger.info("Keyboard shortcut: push to talk pressed");
++          if (heldCombo.current === null) {
++            heldCombo.current = combo;
+             setAudioEnabled?.(true);
+           }
+-        } else if (event.key === "h") {
++        } else if (isKeyFor("callHand", event)) {
+           event.preventDefault();
+-          logger.info("Keyboard shortcut: toggle raised hand");
+-          toggleHandRaised?.();
+-        } else if (KeyToReactionMap[event.key]) {
+-          event.preventDefault();
+-          const reaction = KeyToReactionMap[event.key];
+-          logger.info(`Keyboard shortcut: send reaction ${reaction.name}`);
+-          sendReaction?.(reaction);
+-        } else if (event.key === "Escape") {
+-          logger.info("Keyboard shortcut: back");
+-          window.controls.onBackButtonPressed?.();
++          if (!event.repeat) toggleHandRaised?.();
++        } else {
++          const reactionIndex = ReactionActions.findIndex(
++            (action, index) =>
++              index < ReactionsRowSize && isKeyFor(action, event),
++          );
++          if (reactionIndex !== -1) {
++            event.preventDefault();
++            if (!event.repeat) sendReaction?.(ReactionSet[reactionIndex]);
++          } else if (
++            event.key === "Escape" &&
++            !event.altKey &&
++            !event.ctrlKey &&
++            !event.metaKey &&
++            !event.shiftKey
++          ) {
++            logger.info("Escape key pressed, triggering onBackButtonPressed");
++            window.controls.onBackButtonPressed?.();
++          }
+         }
+       },
+       [
+@@ -153,12 +168,9 @@ export function useCallViewKeyboardShortcuts(
+     rootElement,
+     "keyup",
+     useCallback(
+-      (event: KeyboardEvent) => {
+-        if (focusIsClaimed() || !mayReceiveSpaceKeyEvents()) return;
+-        if (event.key === " ") {
+-          if (spacebarHeld.current)
+-            logger.info("Keyboard shortcut: push to talk released");
+-          spacebarHeld.current = false;
++      (event: KeyboardEvent): void => {
++        if (heldCombo.current !== null && endsHold(heldCombo.current, event)) {
++          heldCombo.current = null;
+           setAudioEnabled?.(false);
+         }
+       },
+@@ -170,11 +182,11 @@ export function useCallViewKeyboardShortcuts(
+   useEventTarget(
+     window,
+     "blur",
+-    useCallback(() => {
+-      if (spacebarHeld.current) {
+-        spacebarHeld.current = false;
+-        setAudioEnabled?.(true);
++    useCallback((): void => {
++      if (heldCombo.current !== null) {
++        heldCombo.current = null;
++        setAudioEnabled?.(false);
+       }
+-    }, [setAudioEnabled, spacebarHeld]),
++    }, [setAudioEnabled]),
+   );
+ }

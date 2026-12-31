@@ -1,10 +1,21 @@
 diff --git a/src/index.tsx b/src/index.tsx
-index 6cc0ca3..8f9532d 100644
+index 9c45bea..70324ba 100644
 --- a/src/index.tsx
 +++ b/src/index.tsx
-@@ -32,6 +32,17 @@ if ('serviceWorker' in navigator) {
-     pushSessionToSW(session?.baseUrl, session?.accessToken);
-   };
+@@ -32,6 +32,10 @@ document.documentElement.classList.add(
+   ...ContainerColor({ variant: 'Background' }).split(' ')
+ );
+ 
++// Spear: browsers never offer friends to install Spear or add a shortcut to it. Whoever wants that
++// still finds it in the browser's own menu.
++window.addEventListener('beforeinstallprompt', (evt) => evt.preventDefault());
++
+ // Register Service Worker
+ if ('serviceWorker' in navigator) {
+   const swUrl =
+@@ -39,6 +43,17 @@ if ('serviceWorker' in navigator) {
+       ? `${trimTrailingSlash(import.meta.env.BASE_URL)}/sw.js`
+       : `/dev-sw.js?dev-sw`;
  
 +  // Spear: a hard refresh (Ctrl+Shift+R) loads the page without the service worker, which adds the
 +  // login to every image/GIF request, so media spins forever. If a worker is installed but not in
@@ -17,6 +28,6 @@ index 6cc0ca3..8f9532d 100644
 +    window.location.reload();
 +  });
 +
-   navigator.serviceWorker.register(swUrl).then(sendSessionToSW);
-   navigator.serviceWorker.ready.then(sendSessionToSW);
+   navigator.serviceWorker.register(swUrl);
+ }
  

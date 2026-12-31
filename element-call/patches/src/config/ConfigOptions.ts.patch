@@ -1,0 +1,13 @@
+diff --git a/src/config/ConfigOptions.ts b/src/config/ConfigOptions.ts
+index 65aa04d..c839c77 100644
+--- a/src/config/ConfigOptions.ts
++++ b/src/config/ConfigOptions.ts
+@@ -295,6 +295,8 @@ export const DEFAULT_CONFIG: ResolvedConfigOptions = {
+   },
+   matrix_rtc_session: {
+     network_error_retry_ms: 1_000,
++    // Spear: expire abandoned memberships even without delayed leave events.
++    membership_event_expiry_ms: 3 * 60 * 1000,
+     delayed_leave: { delay_ms: 18_000, restart_ms: 4_000 },
+     delegated_delayed_leave: { delay_ms: 3_600_000, restart_ms: 300_000 },
+   },

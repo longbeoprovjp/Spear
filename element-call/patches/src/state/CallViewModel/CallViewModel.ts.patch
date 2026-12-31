@@ -1,22 +1,96 @@
 diff --git a/src/state/CallViewModel/CallViewModel.ts b/src/state/CallViewModel/CallViewModel.ts
-index 2bbf6f4..40f9a4c 100644
+index ef98b02..7f0b821 100644
 --- a/src/state/CallViewModel/CallViewModel.ts
 +++ b/src/state/CallViewModel/CallViewModel.ts
-@@ -85,6 +85,7 @@ import { E2eeType } from "../../e2ee/e2eeType";
- import { MatrixKeyProvider } from "../../e2ee/matrixKeyProvider";
- import { type MuteStates } from "../MuteStates";
- import { getUrlParams, HeaderStyle } from "../../UrlParams";
-+import { browserNoiseSuppression } from "../../livekit/spearNoiseFilter";
- import { type ProcessorState } from "../../livekit/TrackProcessorContext";
- import { ElementWidgetActions, widget } from "../../widget";
- import {
-@@ -496,7 +497,8 @@ export function createCallViewModel$(
-       getUrlParams().controlledAudioDevices,
-       options.livekitRoomFactory,
-       getUrlParams().echoCancellation,
--      getUrlParams().noiseSuppression,
-+      // Spear: off when our noise filter is set to Strong or Off (livekit/spearNoiseFilter.ts).
-+      browserNoiseSuppression(),
-     );
+@@ -813,37 +813,30 @@ export function createCallViewModel$(
+     ),
+   );
  
-   const connectionManager = createConnectionManager$({
+-  const joinSoundEffect$ = userMedia$.pipe(
++  // Count people, not their devices. Keep every membership for encryption.
++  const participantCount$ = scope.behavior(
++    rtcParticipation.slot.members$.pipe(
++      map((members) => new Set(members.map((m) => m.userId)).size),
++    ),
++  );
++
++  const joinSoundEffect$ = participantCount$.pipe(
+     pairwise(),
+     filter(
+       ([prev, current]) =>
+-        current.length <= MAX_PARTICIPANT_COUNT_FOR_SOUND &&
+-        current.length > prev.length,
++        current <= MAX_PARTICIPANT_COUNT_FOR_SOUND && current > prev,
+     ),
+     map(() => {}),
+     throttleTime(THROTTLE_SOUND_EFFECT_MS),
+   );
+ 
+-  /**
+-   * The number of participants currently in the call.
+-   *
+-   *  - Each participant has a corresponding MatrixRTC membership state event
+-   *  - There can be multiple participants for one Matrix user if they join from
+-   *    multiple devices.
+-   */
+-  // One per membership, so one user may count several times
+-  const participantCount$ = scope.behavior(
+-    rtcParticipation.slot.members$.pipe(map((members) => members.length)),
+-  );
+-
+   const keyRotationSuppressed$ = rtcParticipation.keyRotationSuppressed$;
+ 
+-  const leaveSoundEffect$ = userMedia$.pipe(
++  const leaveSoundEffect$ = participantCount$.pipe(
+     pairwise(),
+     filter(
+       ([prev, current]) =>
+-        current.length <= MAX_PARTICIPANT_COUNT_FOR_SOUND &&
+-        current.length < prev.length,
++        current <= MAX_PARTICIPANT_COUNT_FOR_SOUND && current < prev,
+     ),
+     map(() => {}),
+     throttleTime(THROTTLE_SOUND_EFFECT_MS),
+@@ -866,8 +859,31 @@ export function createCallViewModel$(
+       merge(userHangup$, hostHangup$).pipe(map(() => "user" as const)),
+     ).pipe(scope.share);
+ 
++  // Spear: the desktop app's GPU share (spear-stream) joins as a second device of its user and only sends
++  // the screen. Its screen share is shown as usual; its own tile (a second picture of you) is not.
++  const spearHelperIds$ = scope.behavior(
++    members$.pipe(
++      map((members) => {
++        const regular = new Set(members.filter((m) => !m.spearScreenHelper).map((m) => m.userId));
++        return new Set(
++          members
++            .filter((m) => m.spearScreenHelper && regular.has(m.userId))
++            .map((m) => `${m.userId}:${m.deviceId}`),
++        );
++      }),
++    ),
++  );
++  const withoutHelpers = <T extends { id: string }>(
++    items: T[],
++    helpers: Set<string>,
++  ): T[] =>
++    helpers.size === 0
++      ? items
++      : items.filter((m) => !helpers.has(m.id.slice(0, m.id.lastIndexOf(":"))));
++
+   const spotlightSpeaker$ = scope.behavior<UserMediaViewModel | undefined>(
+-    userMedia$.pipe(
++    combineLatest([userMedia$, spearHelperIds$]).pipe(
++      map(([mediaItems, helpers]) => withoutHelpers(mediaItems, helpers)),
+       switchMap((mediaItems) =>
+         mediaItems.length === 0
+           ? of([])
+@@ -886,7 +902,8 @@ export function createCallViewModel$(
+   );
+ 
+   const grid$ = scope.behavior<UserMediaViewModel[]>(
+-    userMedia$.pipe(
++    combineLatest([userMedia$, spearHelperIds$]).pipe(
++      map(([mediaItems, helpers]) => withoutHelpers(mediaItems, helpers)),
+       switchMap((mediaItems) => {
+         const bins = mediaItems.map((m) =>
+           m.bin$.pipe(map((bin) => [m, bin] as const)),

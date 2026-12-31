@@ -1,22 +1,8 @@
 diff --git a/src/app/components/invite-user-prompt/InviteUserPrompt.tsx b/src/app/components/invite-user-prompt/InviteUserPrompt.tsx
-index ddac057..bc09302 100644
+index 4e6dd90..cda8fef 100644
 --- a/src/app/components/invite-user-prompt/InviteUserPrompt.tsx
 +++ b/src/app/components/invite-user-prompt/InviteUserPrompt.tsx
-@@ -1,12 +1,4 @@
--import React, {
--  ChangeEventHandler,
--  FormEventHandler,
--  KeyboardEventHandler,
--  useCallback,
--  useMemo,
--  useRef,
--  useState,
--} from 'react';
-+import React, { FormEventHandler, useCallback, useRef, useState } from 'react';
- import {
-   Overlay,
-   OverlayBackdrop,
-@@ -18,38 +10,22 @@ import {
+@@ -26,16 +26,11 @@ import {
    IconButton,
    Icon,
    Icons,
@@ -31,20 +17,12 @@ index ddac057..bc09302 100644
 -  Scroll,
 -  MenuItem,
  } from 'folds';
- import { Room } from 'matrix-js-sdk';
--import { isKeyHotkey } from 'is-hotkey';
+ import { isKeyHotkey } from 'is-hotkey';
  import FocusTrap from 'focus-trap-react';
- import { stopPropagation } from '../../utils/keyboard';
--import { useDirectUsers } from '../../hooks/useDirectUsers';
--import { getMxIdLocalPart, getMxIdServer, isUserId } from '../../utils/matrix';
- import { Membership } from '../../../types/matrix/room';
--import { useAsyncSearch, UseAsyncSearchOptions } from '../../hooks/useAsyncSearch';
--import { highlightText, makeHighlightRegex } from '../../plugins/react-custom-html-parser';
- import { AsyncStatus, useAsyncCallback } from '../../hooks/useAsyncCallback';
- import { useMatrixClient } from '../../hooks/useMatrixClient';
- import { BreakWord } from '../../styles/Text.css';
+@@ -51,13 +46,8 @@ import { BreakWord } from '../../styles/Text.css';
  import { useAlive } from '../../hooks/useAlive';
--
+ import { useClient } from '../../hooks/useClient';
+ 
 -const SEARCH_OPTIONS: UseAsyncSearchOptions = {
 -  limit: 1000,
 -  matchOptions: {
@@ -52,37 +30,30 @@ index ddac057..bc09302 100644
 -  },
 -};
 -const getUserIdString = (userId: string) => getMxIdLocalPart(userId) ?? userId;
-+// Spear: name search with suggestions and bare usernames (shared with new direct messages).
 +import { UserSearchInput } from '../user-search/UserSearchInput';
++import { useCreateRoomMembersAPI } from '../../hooks/useRoomMembers';
  
  type InviteUserProps = {
-   room: Room;
-@@ -60,25 +36,16 @@ export function InviteUserPrompt({ room, requestClose }: InviteUserProps) {
+   roomId: string;
+@@ -68,17 +58,17 @@ export function InviteUserPrompt({ roomId, requestClose }: InviteUserProps) {
    const alive = useAlive();
  
    const inputRef = useRef<HTMLInputElement>(null);
 -  const directUsers = useDirectUsers();
    const [validUserId, setValidUserId] = useState<string>();
  
--  const filteredUsers = useMemo(
--    () =>
--      directUsers.filter((userId) => {
--        const membership = room.getMember(userId)?.membership;
--        return membership !== Membership.Join;
--      }),
--    [directUsers, room]
--  );
 -  const [result, search, resetSearch] = useAsyncSearch(
--    filteredUsers,
+-    directUsers,
 -    getUserIdString,
 -    SEARCH_OPTIONS
++  const members = useCreateRoomMembersAPI(roomId);
 +  const canInvite = useCallback(
 +    (userId: string) => {
-+      if (userId === mx.getUserId()) return false;
-+      const membership = room.getMember(userId)?.membership;
-+      return membership !== Membership.Join && membership !== Membership.Invite;
++      if (userId === ct.session.userId) return false;
++      const membership = members.getMembership(userId);
++      return membership !== 'join' && membership !== 'invite';
 +    },
-+    [mx, room]
++    [ct, members]
    );
 -  const queryHighlighRegex = result?.query
 -    ? makeHighlightRegex(result.query.split(' '))
@@ -90,7 +61,7 @@ index ddac057..bc09302 100644
  
    const [inviteState, invite] = useAsyncCallback<void, Error, [string, string | undefined]>(
      useCallback(
-@@ -94,7 +61,6 @@ export function InviteUserPrompt({ room, requestClose }: InviteUserProps) {
+@@ -104,7 +94,6 @@ export function InviteUserPrompt({ roomId, requestClose }: InviteUserProps) {
    const handleReset = () => {
      if (inputRef.current) inputRef.current.value = '';
      setValidUserId(undefined);
@@ -98,7 +69,7 @@ index ddac057..bc09302 100644
    };
  
    const handleSubmit: FormEventHandler<HTMLFormElement> = (evt) => {
-@@ -114,42 +80,6 @@ export function InviteUserPrompt({ room, requestClose }: InviteUserProps) {
+@@ -124,42 +113,6 @@ export function InviteUserPrompt({ roomId, requestClose }: InviteUserProps) {
      });
    };
  
@@ -141,7 +112,7 @@ index ddac057..bc09302 100644
    return (
      <Overlay open backdrop={<OverlayBackdrop />}>
        <OverlayCenter>
-@@ -187,77 +117,13 @@ export function InviteUserPrompt({ room, requestClose }: InviteUserProps) {
+@@ -197,77 +150,13 @@ export function InviteUserPrompt({ roomId, requestClose }: InviteUserProps) {
                  gap="400"
                >
                  <Box direction="Column" gap="100">

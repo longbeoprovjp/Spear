@@ -2,7 +2,7 @@
 // then ask our own server whether the site is on a known phishing list (spear-api downloads
 // the lists, so clicked links never go to a third party). No check can prove a link is safe;
 // this catches known-bad sites and the usual disguises.
-import { MatrixClient } from 'matrix-js-sdk';
+import type { ClientContext as MatrixClient } from '../../../client/context';
 
 export type LinkVerdict = {
   url: string;
@@ -77,6 +77,15 @@ function editDistance(a: string, b: string): number {
   return prev[b.length];
 }
 
+/** Part of an address without its %20 and the like; as it is when that isn't valid ("100%"). */
+export const readable = (path: string): string => {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+};
+
 /** Checks that need no network. */
 export function inspectLink(href: string): LinkVerdict {
   let u: URL;
@@ -104,7 +113,7 @@ export function inspectLink(href: string): LinkVerdict {
   if (SHORTENERS.has(host) || SHORTENERS.has(baseDomain(host))) {
     reasons.push("It's a shortened link, so you can't see where it really goes.");
   }
-  const file = decodeURIComponent(u.pathname).split('/').pop() ?? '';
+  const file = readable(u.pathname).split('/').pop() ?? '';
   if (RISKY_FILES.test(file)) {
     reasons.push(`It downloads a program or installer ("${file}"). Only open it if you trust the sender and expected this file.`);
   }
@@ -137,7 +146,7 @@ export async function checkLinkOnServer(mx: MatrixClient, href: string): Promise
   const timer = setTimeout(() => ctl.abort(), 3000);
   try {
     const res = await fetch(`/api/links/check?url=${encodeURIComponent(href)}`, {
-      headers: { Authorization: `Bearer ${mx.getAccessToken() ?? ''}` },
+      headers: { Authorization: `Bearer ${mx.session.accessToken ?? ''}` },
       signal: ctl.signal,
     });
     if (!res.ok) return undefined;

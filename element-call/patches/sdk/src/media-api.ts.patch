@@ -1,0 +1,25 @@
+diff --git a/sdk/src/media-api.ts b/sdk/src/media-api.ts
+index 571e7f9..0984bf3 100644
+--- a/sdk/src/media-api.ts
++++ b/sdk/src/media-api.ts
+@@ -112,6 +112,8 @@ export interface MediaTrack {
+ }
+ 
+ export interface AudioMediaTrack extends MediaTrack {
++  /** Publisher label for auxiliary audio such as the soundboard. */
++  trackName?: string;
+   kind: "audio";
+   /**
+    * Whether the track carries sound right now, as the backend measures it.
+@@ -133,6 +135,11 @@ export interface AudioMediaTrack extends MediaTrack {
+ }
+ 
+ export interface VideoMediaTrack extends MediaTrack {
++  /** Full per-layer statistics while the stream overlay is visible. */
++  readStreamReport?: () => Promise<RTCStatsReport | undefined>;
++  localStream?: boolean;
++  /** Whose track this is on the call server (Spear: which streams you watch). */
++  participantIdentity?: string;
+   kind: "video";
+ }
+ 

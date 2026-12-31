@@ -1,15 +1,8 @@
 diff --git a/src/app/features/room-nav/RoomNavItem.tsx b/src/app/features/room-nav/RoomNavItem.tsx
-index 0834111..ee41c26 100644
+index 56aecb1..4b0c7da 100644
 --- a/src/app/features/room-nav/RoomNavItem.tsx
 +++ b/src/app/features/room-nav/RoomNavItem.tsx
-@@ -1,4 +1,6 @@
- import React, { MouseEventHandler, forwardRef, useState } from 'react';
-+import { isWatchRoom } from '../../plugins/spear/watch';
-+import { spearMoveRoomAtom } from './SpearMoveToSpace';
- import { Room } from 'matrix-js-sdk';
- import {
-   Avatar,
-@@ -19,7 +21,7 @@ import {
+@@ -27,7 +27,7 @@ import {
  } from 'folds';
  import { useFocusWithin, useHover } from 'react-aria';
  import FocusTrap from 'focus-trap-react';
@@ -18,31 +11,31 @@ index 0834111..ee41c26 100644
  import { NavItem, NavItemContent, NavItemOptions, NavLink } from '../../components/nav';
  import { UnreadBadge, UnreadBadgeCenter } from '../../components/unread-badge';
  import { RoomAvatar, RoomIcon } from '../../components/room-avatar';
-@@ -53,7 +55,7 @@ import { getRoomCreatorsForRoomId, useRoomCreators } from '../../hooks/useRoomCr
+@@ -53,6 +53,8 @@ import { useRoomCreators } from '../../hooks/useRoomCreators';
  import { getRoomPermissionsAPI, useRoomPermissions } from '../../hooks/useRoomPermissions';
  import { InviteUserPrompt } from '../../components/invite-user-prompt';
- import { useRoomName } from '../../hooks/useRoomMeta';
--import { useCallMembers, useCallSession } from '../../hooks/useCall';
-+import { countCallPeople, useCallMembers, useCallSession } from '../../hooks/useCall';
- import { useCallEmbed, useCallStart } from '../../hooks/useCallEmbed';
- import { callChatAtom } from '../../state/callEmbed';
- import { useCallPreferencesAtom } from '../../state/hooks/callPreferences';
-@@ -81,6 +83,8 @@ const RoomNavItemMenu = forwardRef<HTMLDivElement, RoomNavItemMenuProps>(
-     const space = useSpaceOptionally();
+ import { JoinRule, StateEvent } from '../../../types/matrix/room';
++import { spearMoveRoomAtom } from './SpearMoveToSpace';
++import { useObservableValue } from '../../hooks/useObservableValue';
+ import { useClient } from '../../hooks/useClient';
+ import { mxcToHttp } from '../../../client/mxcToHttp';
+ import { TotalNotifications } from '../../state/hooks/roomNotifications';
+@@ -90,6 +92,8 @@ const RoomNavItemMenu = forwardRef<HTMLDivElement, RoomNavItemMenuProps>(
+     const unreadOrNotification = (notifications && notifications.count > 0) || unread;
  
      const [invitePrompt, setInvitePrompt] = useState(false);
 +    // Spear: Move to Space (the dialog is drawn app-wide, see SpearMoveToSpace.tsx)
 +    const setMoveRoom = useSetAtom(spearMoveRoomAtom);
  
      const handleMarkAsRead = () => {
-       markAsRead(mx, room.roomId, hideActivity);
-@@ -184,6 +188,19 @@ const RoomNavItemMenu = forwardRef<HTMLDivElement, RoomNavItemMenuProps>(
+       markAsRead();
+@@ -193,6 +197,19 @@ const RoomNavItemMenu = forwardRef<HTMLDivElement, RoomNavItemMenuProps>(
                Room Settings
              </Text>
            </MenuItem>
 +          <MenuItem
 +            onClick={() => {
-+              setMoveRoom(room.roomId);
++              setMoveRoom(roomId);
 +              requestClose();
 +            }}
 +            size="300"
@@ -56,22 +49,20 @@ index 0834111..ee41c26 100644
          </Box>
          <Line variant="Surface" size="300" />
          <Box direction="Column" gap="100" style={{ padding: config.space.S100 }}>
-@@ -326,7 +343,8 @@ export function RoomNavItem({
-       {...hoverProps}
-       {...focusWithinProps}
+@@ -295,6 +312,7 @@ export function RoomNavItem({
+ 
+   const optionsVisible = hover || !!menuAnchor;
+   const unreadOrNotification = (notifications && notifications.count > 0) || unread;
++  const watchRooms = useObservableValue(ct.state.join.watchRoom);
+   const callSession = useCallSession(roomId);
+   const callMembers = useCallMembers(callSession);
+   const startCall = useCallStart();
+@@ -344,7 +362,7 @@ export function RoomNavItem({
      >
--      <NavLink to={linkPath} onClick={room.isCallRoom() ? handleStartCall : undefined}>
-+      {/* Spear: watch rooms open without joining the call; join voice from the room. */}
-+      <NavLink to={linkPath} onClick={room.isCallRoom() && !isWatchRoom(room) ? handleStartCall : undefined}>
+       <NavLink
+         to={linkPath}
+-        onClick={isCallRoom(ct.roomToType.read.get(roomId)) ? handleStartCall : undefined}
++        onClick={isCallRoom(ct.roomToType.read.get(roomId)) && !watchRooms.some((obj) => obj.roomId === roomId) ? handleStartCall : undefined}
+       >
          <NavItemContent>
            <Box as="span" grow="Yes" alignItems="Center" gap="200">
-             <Avatar size="200" radii="400">
-@@ -382,7 +400,7 @@ export function RoomNavItem({
-             {callMembers.length > 0 && (
-               <Badge variant="Critical" fill="Solid" size="400">
-                 <Text as="span" size="L400" truncate>
--                  {callMembers.length} Live
-+                  {countCallPeople(callMembers)} Live
-                 </Text>
-               </Badge>
-             )}

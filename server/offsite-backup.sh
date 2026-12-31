@@ -29,6 +29,7 @@ KEY=${KEY:-$HOME/.ssh/spear_offsite}
 KEY=${KEY/#\~/$HOME}
 BACKUP_DIR=${BACKUP_DIR:-$HOME/spear-backups}
 KEEP=${KEEP:-14}
+KEEP_GAMES=${KEEP_GAMES:-2}
 
 if [[ -z $DEST || -z $RECIPIENT ]]; then
   echo "$(date -Is) offsite: not configured (BACKUP_OFFSITE_DEST / BACKUP_AGE_RECIPIENT), skipping"
@@ -44,7 +45,7 @@ chmod 700 "$staging"
 # Encrypt anything not encrypted yet.
 shopt -s nullglob
 new=0
-for f in "$BACKUP_DIR"/continuwuity-*.tar.gz "$BACKUP_DIR"/sounds-*.tar.gz "$BACKUP_DIR"/bots-*.tar.gz "$BACKUP_DIR"/changedetection-*.tar.gz "$BACKUP_DIR"/env-*; do
+for f in "$BACKUP_DIR"/continuwuity-*.tar.gz "$BACKUP_DIR"/sounds-*.tar.gz "$BACKUP_DIR"/bots-*.tar.gz "$BACKUP_DIR"/changedetection-*.tar.gz "$BACKUP_DIR"/env-* "$BACKUP_DIR"/game-*.tar.gz; do
   out="$staging/$(basename "$f").age"
   [[ -e $out ]] && continue
   age -r "$RECIPIENT" -o "$out.tmp" "$f"
@@ -53,12 +54,37 @@ for f in "$BACKUP_DIR"/continuwuity-*.tar.gz "$BACKUP_DIR"/sounds-*.tar.gz "$BAC
 done
 
 # Keep the local encrypted copies in step with the local backups.
-for kind in continuwuity sounds bots changedetection env; do
-  ls -1t "$staging"/"$kind"-*.age 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
-done
+# Group actual files only. An empty glob must never turn into a listing of the server directory.
+python3 - "$staging" "$KEEP" "$KEEP_GAMES" <<'PYTHON'
+from pathlib import Path
+import re
+import sys
 
-# Upload. --ignore-existing: never rewrite files already there.
-rsync -a --ignore-existing \
+folder, keep, keep_games = sys.argv[1:]
+keep, keep_games = int(keep), int(keep_games)
+if min(keep, keep_games) < 1:
+    sys.exit("KEEP and KEEP_GAMES must be positive")
+groups = {}
+for path in Path(folder).glob("*.age"):
+    if path.is_symlink() or not path.is_file():
+        continue
+    if re.fullmatch(r"env-[0-9]{8}-[0-9]{6}\.age", path.name):
+        groups.setdefault("env", []).append(path)
+        continue
+    match = re.fullmatch(r"(continuwuity|sounds|bots|changedetection|game-.+)-[0-9]{8}-[0-9]{6}\.tar\.gz\.age", path.name)
+    if match:
+        groups.setdefault(match[1], []).append(path)
+for kind, files in groups.items():
+    count = keep_games if kind.startswith("game-") else keep
+    # Within a group the filename sorts by backup time, even after re-encryption.
+    files.sort(key=lambda p: p.name, reverse=True)
+    for old in files[count:]:
+        old.unlink()
+PYTHON
+
+# Upload finished copies only: an interrupted run can leave a partial *.age.tmp behind.
+# --ignore-existing: never rewrite files already there.
+rsync -a --ignore-existing --include='/*.age' --exclude='*' \
   -e "ssh -i $KEY -o BatchMode=yes -o ConnectTimeout=20" \
   "$staging"/ "$DEST":
 

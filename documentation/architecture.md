@@ -30,6 +30,4 @@ Friends' browsers
 | 443, 80 | TCP | Web app, Matrix API, call signaling, spear-api (80 only redirects to HTTPS) |
 | 7881 | TCP | Call media fallback over TCP |
 | 7882 | UDP | Call media |
-| 25565 | TCP | Minecraft game server (when running) |
-| 2456-2457 | UDP | Valheim game server (when running) |
-| 7777 | TCP | Terraria game server (when running) |
+| as in `games.json` | TCP/UDP | Game servers you add (while running) |

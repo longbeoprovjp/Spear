@@ -82,19 +82,32 @@ fn lock_for(misses: u32) -> Option<Duration> {
     Some((FIRST_LOCK * 2u32.pow(doublings)).min(MAX_LOCK))
 }
 
-fn matrix_error(status: StatusCode, errcode: &str, error: &str, extra: Option<(&str, Value)>) -> Response {
+fn matrix_error(
+    status: StatusCode,
+    errcode: &str,
+    error: &str,
+    extra: Option<(&str, Value)>,
+) -> Response {
     let mut body = json!({ "errcode": errcode, "error": error });
     if let Some((k, v)) = extra {
         body[k] = v;
     }
     let mut res = Response::new(Body::from(body.to_string()));
     *res.status_mut() = status;
-    res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    res.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
     res
 }
 
 fn invalid_login() -> Response {
-    matrix_error(StatusCode::FORBIDDEN, "M_FORBIDDEN", "Invalid username or password.", None)
+    matrix_error(
+        StatusCode::FORBIDDEN,
+        "M_FORBIDDEN",
+        "Invalid username or password.",
+        None,
+    )
 }
 
 impl LoginGuard {
@@ -130,7 +143,11 @@ impl LoginGuard {
         if entries.len() >= MAX_TRACKED {
             entries.retain(|_, e| now.duration_since(e.last_miss) < FORGET_AFTER);
         }
-        let e = entries.entry(key.to_string()).or_insert(Entry { misses: 0, last_miss: now, locked_until: None });
+        let e = entries.entry(key.to_string()).or_insert(Entry {
+            misses: 0,
+            last_miss: now,
+            locked_until: None,
+        });
         if now.duration_since(e.last_miss) >= FORGET_AFTER {
             e.misses = 0;
         }
@@ -138,7 +155,11 @@ impl LoginGuard {
         e.last_miss = now;
         e.locked_until = lock_for(e.misses).map(|d| now + d);
         if let Some(d) = lock_for(e.misses) {
-            println!("login: {key} locked for {} s after {} wrong passwords (last from {ip})", d.as_secs(), e.misses);
+            println!(
+                "login: {key} locked for {} s after {} wrong passwords (last from {ip})",
+                d.as_secs(),
+                e.misses
+            );
         }
     }
 
@@ -161,10 +182,22 @@ impl LoginGuard {
             })
             .collect();
         locked.sort_by_key(|v| std::cmp::Reverse(v["misses"].as_u64().unwrap_or(0)));
-        let mut tried: Vec<(String, u64)> = self.tried.lock().await.iter().map(|(k, n)| (k.clone(), *n)).collect();
+        let mut tried: Vec<(String, u64)> = self
+            .tried
+            .lock()
+            .await
+            .iter()
+            .map(|(k, n)| (k.clone(), *n))
+            .collect();
         tried.sort_by_key(|a| std::cmp::Reverse(a.1));
         tried.truncate(30);
-        (locked, tried.into_iter().map(|(u, n)| json!({ "username": u, "misses": n })).collect())
+        (
+            locked,
+            tried
+                .into_iter()
+                .map(|(u, n)| json!({ "username": u, "misses": n }))
+                .collect(),
+        )
     }
 }
 
@@ -176,7 +209,12 @@ pub async fn login(
 ) -> Response {
     let guard = &app.login;
     if body.len() > MAX_BODY {
-        return matrix_error(StatusCode::PAYLOAD_TOO_LARGE, "M_TOO_LARGE", "Request too large.", None);
+        return matrix_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "M_TOO_LARGE",
+            "Request too large.",
+            None,
+        );
     }
     let parsed: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let key = account_key(&parsed);
@@ -194,14 +232,19 @@ pub async fn login(
             return matrix_error(
                 StatusCode::TOO_MANY_REQUESTS,
                 "M_LIMIT_EXCEEDED",
-                &format!("Too many wrong passwords for this account. Try again in {mins} minute(s)."),
+                &format!(
+                    "Too many wrong passwords for this account. Try again in {mins} minute(s)."
+                ),
                 Some(("retry_after_ms", json!(left.as_millis() as u64))),
             );
         }
     }
 
     // Pass it on to continuwuity, keeping the visitor's address for its own logs.
-    let path = uri.path_and_query().map(|p| p.as_str()).unwrap_or("/_matrix/client/v3/login");
+    let path = uri
+        .path_and_query()
+        .map(|p| p.as_str())
+        .unwrap_or("/_matrix/client/v3/login");
     let mut req = guard
         .client
         .post(format!("http://{}{}", guard.matrix_addr, path))
@@ -214,7 +257,14 @@ pub async fn login(
     }
     let res = match req.send().await {
         Ok(r) => r,
-        Err(_) => return matrix_error(StatusCode::BAD_GATEWAY, "M_UNKNOWN", "The chat server didn't answer.", None),
+        Err(_) => {
+            return matrix_error(
+                StatusCode::BAD_GATEWAY,
+                "M_UNKNOWN",
+                "The chat server didn't answer.",
+                None,
+            )
+        }
     };
     let status = res.status();
 
@@ -228,8 +278,31 @@ pub async fn login(
         }
     }
 
-    let content_type = res.headers().get(header::CONTENT_TYPE).cloned();
-    let bytes = res.bytes().await.unwrap_or_default();
+    forward(
+        status,
+        res.headers().get(header::CONTENT_TYPE).cloned(),
+        res.bytes().await,
+    )
+}
+
+/// The chat server's answer for the app. An answer that broke off must not look like a sign-in that
+/// worked.
+fn forward<E>(
+    status: StatusCode,
+    content_type: Option<HeaderValue>,
+    body: Result<Bytes, E>,
+) -> Response {
+    let bytes = match body {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return matrix_error(
+                StatusCode::BAD_GATEWAY,
+                "M_UNKNOWN",
+                "The chat server didn't answer.",
+                None,
+            )
+        }
+    };
     let mut out = Response::new(Body::from(bytes));
     *out.status_mut() = StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     if let Some(ct) = content_type.and_then(|v| HeaderValue::from_bytes(v.as_bytes()).ok()) {
@@ -249,7 +322,10 @@ mod tests {
         assert_eq!(k(pw("Alice")), Some("alice".into()));
         assert_eq!(k(pw("@alice:spear.example")), Some("alice".into()));
         assert_eq!(k(pw(" alice ")), Some("alice".into()));
-        assert_eq!(k(json!({"type": "m.login.password", "user": "Legacy"})), Some("legacy".into()));
+        assert_eq!(
+            k(json!({"type": "m.login.password", "user": "Legacy"})),
+            Some("legacy".into())
+        );
         assert_eq!(k(json!({"type": "m.login.token", "token": "x"})), None);
     }
 
@@ -261,5 +337,74 @@ mod tests {
         assert_eq!(lock_for(9), Some(Duration::from_secs(960)));
         assert_eq!(lock_for(10), Some(MAX_LOCK));
         assert_eq!(lock_for(500), Some(MAX_LOCK));
+    }
+}
+
+#[cfg(test)]
+mod more_tests {
+    use super::*;
+
+    #[test]
+    fn account_key_accepts_identifier_object_and_normalizes_case() {
+        let body = json!({
+            "type": "m.login.password",
+            "identifier": { "type": "m.id.user", "user": "@MiXeD:server.example" }
+        });
+        assert_eq!(account_key(&body), Some("mixed".into()));
+    }
+
+    #[test]
+    fn account_key_returns_none_for_missing_user() {
+        assert_eq!(account_key(&json!({ "type": "m.login.password" })), None);
+        assert_eq!(account_key(&json!({})), None);
+    }
+
+    #[test]
+    fn invalid_login_uses_forbidden_status() {
+        assert_eq!(invalid_login().status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn forward_read_failure_returns_matrix_error_for_success_and_failure_status() {
+        for status in [StatusCode::OK, StatusCode::INTERNAL_SERVER_ERROR] {
+            let response = forward(status, None, Err::<Bytes, _>("read failed"));
+            assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let value: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(value["errcode"], "M_UNKNOWN");
+        }
+    }
+
+    #[tokio::test]
+    async fn forward_keeps_status_content_type_and_json_body() {
+        let bytes = Bytes::from_static(br#"{"ok":true}"#);
+        let response = forward(
+            StatusCode::CREATED,
+            Some(HeaderValue::from_static("application/json")),
+            Ok::<Bytes, ()>(bytes.clone()),
+        );
+        assert_eq!(response.status(), StatusCode::CREATED);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "application/json"
+        );
+        assert_eq!(
+            axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+            bytes
+        );
+    }
+
+    #[tokio::test]
+    async fn forward_keeps_a_read_empty_body() {
+        let response = forward(StatusCode::OK, None, Ok::<Bytes, ()>(Bytes::new()));
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .is_empty());
     }
 }

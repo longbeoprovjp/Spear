@@ -1,0 +1,48 @@
+diff --git a/src/app/features/room/msgContent.ts b/src/app/features/room/msgContent.ts
+index 089190c..32d9013 100644
+--- a/src/app/features/room/msgContent.ts
++++ b/src/app/features/room/msgContent.ts
+@@ -71,8 +71,8 @@ export const getImageMsgContent = async (
+ 
+   const content: IImageContent = {
+     msgtype: MsgType.Image,
+-    filename: file.name,
+-    body: file.name,
++    filename: (file instanceof File ? file.name : 'attachment'),
++    body: (file instanceof File ? file.name : 'attachment'),
+     [MATRIX_SPOILER_PROPERTY_NAME]: metadata.markedAsSpoiler,
+   };
+   if (imgEl) {
+@@ -106,8 +106,8 @@ export const getVideoMsgContent = async (
+ 
+   const content: IVideoContent = {
+     msgtype: MsgType.Video,
+-    filename: file.name,
+-    body: file.name,
++    filename: (file instanceof File ? file.name : 'attachment'),
++    body: (file instanceof File ? file.name : 'attachment'),
+     [MATRIX_SPOILER_PROPERTY_NAME]: metadata.markedAsSpoiler,
+   };
+   if (videoEl) {
+@@ -147,8 +147,8 @@ export const getAudioMsgContent = (item: UploadItem, mxc: string): IAudioContent
+   const { file, encInfo } = item;
+   const content: IAudioContent = {
+     msgtype: MsgType.Audio,
+-    filename: file.name,
+-    body: file.name,
++    filename: (file instanceof File ? file.name : 'attachment'),
++    body: (file instanceof File ? file.name : 'attachment'),
+     info: {
+       mimetype: file.type,
+       size: file.size,
+@@ -169,8 +169,8 @@ export const getFileMsgContent = (item: UploadItem, mxc: string): IFileContent =
+   const { file, encInfo } = item;
+   const content: IFileContent = {
+     msgtype: MsgType.File,
+-    body: file.name,
+-    filename: file.name,
++    body: (file instanceof File ? file.name : 'attachment'),
++    filename: (file instanceof File ? file.name : 'attachment'),
+     info: {
+       mimetype: file.type,
+       size: file.size,

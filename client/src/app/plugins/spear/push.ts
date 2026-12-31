@@ -1,9 +1,10 @@
+import { request } from './matrix';
 // Spear: Web Push, so phones and browsers get notified while Spear is closed. The browser
 // subscribes with our server's public key (/spear-push.json), and a Matrix "http" pusher tells
 // continuwuity to send notifications to our Sygnal push gateway, which forwards them through the
 // browser's push service (Apple, Google, Mozilla, Microsoft). The service worker (src/sw.ts) shows
 // them. Push payloads are encrypted for the browser, so push services can't read them.
-import { MatrixClient } from 'matrix-js-sdk';
+import type { ClientContext as MatrixClient } from '../../../client/context';
 
 type PushConfig = { public_key: string; app_id: string; gateway: string };
 
@@ -29,7 +30,7 @@ async function config(): Promise<PushConfig | undefined> {
 const b64url = (buf: ArrayBuffer | null): string =>
   buf ? btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : '';
 
-const keyBytes = (b64: string): Uint8Array => {
+const keyBytes = (b64: string): Uint8Array<ArrayBuffer> => {
   const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(b64.length / 4) * 4, '='));
   return Uint8Array.from(s, (c) => c.charCodeAt(0));
 };
@@ -44,9 +45,11 @@ export async function pushEnabled(mx: MatrixClient): Promise<boolean> {
   if (!pushSupported()) return false;
   const sub = await subscription();
   if (!sub) return false;
+  const cfg = await config();
+  if (!cfg) return false;
   const pushkey = b64url(sub.getKey('p256dh'));
-  const { pushers } = await mx.getPushers();
-  return (pushers ?? []).some((p: { pushkey: string; app_id: string }) => p.pushkey === pushkey && p.app_id === 'io.spear.web');
+  const { pushers } = await request<{pushers: { pushkey: string; app_id: string }[]}>(mx, 'GET', '/pushers');
+  return (pushers ?? []).some((p: { pushkey: string; app_id: string }) => p.pushkey === pushkey && p.app_id === cfg.app_id);
 }
 
 export async function isPushAvailable(): Promise<boolean> {
@@ -76,7 +79,7 @@ export async function enablePush(mx: MatrixClient): Promise<void> {
     sub ??
     (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(cfg.public_key) }));
   const json = sub.toJSON();
-  await mx.setPusher({
+  await request(mx, 'POST', '/pushers/set', {
     kind: 'http',
     app_id: cfg.app_id,
     pushkey: b64url(sub.getKey('p256dh')),
@@ -98,9 +101,11 @@ export async function enablePush(mx: MatrixClient): Promise<void> {
 export async function disablePush(mx: MatrixClient): Promise<void> {
   const sub = pushSupported() ? await subscription() : null;
   if (sub) {
+    const cfg = await config();
+    if (!cfg) throw new Error("Couldn't load the push settings. Try again in a moment.");
     const pushkey = b64url(sub.getKey('p256dh'));
-    await mx.setPusher({ pushkey, app_id: 'io.spear.web', kind: null } as never).catch(() => undefined);
-    await sub.unsubscribe();
+    await request(mx, 'POST', '/pushers/set', { pushkey, app_id: cfg.app_id, kind: null } as never);
+    // We can only see this account's pushers. Another account may still need the subscription.
   }
 }
 

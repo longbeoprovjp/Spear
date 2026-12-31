@@ -1,17 +1,17 @@
 diff --git a/src/app/features/create-room/CreateRoom.tsx b/src/app/features/create-room/CreateRoom.tsx
-index 94799f6..0162042 100644
+index 73c6b57..1c13c5d 100644
 --- a/src/app/features/create-room/CreateRoom.tsx
 +++ b/src/app/features/create-room/CreateRoom.tsx
-@@ -44,7 +44,7 @@ import { CreateRoomTypeSelector } from '../../components/create-room/CreateRoomT
+@@ -54,7 +54,7 @@ import { CreateRoomTypeSelector } from '../../components/create-room/CreateRoomT
  import { getRoomIconSrc } from '../../utils/room';
  
  const getCreateRoomAccessToIcon = (access: CreateRoomAccess, type?: CreateRoomType) => {
 -  const isVoiceRoom = type === CreateRoomType.VoiceRoom;
 +  const isVoiceRoom = type === CreateRoomType.VoiceRoom || type === CreateRoomType.WatchRoom;
  
-   let joinRule: JoinRule = JoinRule.Public;
-   if (access === CreateRoomAccess.Restricted) joinRule = JoinRule.Restricted;
-@@ -55,6 +55,7 @@ const getCreateRoomAccessToIcon = (access: CreateRoomAccess, type?: CreateRoomTy
+   let joinRule: JoinRule = 'public';
+   if (access === CreateRoomAccess.Restricted) joinRule = 'restricted';
+@@ -65,6 +65,7 @@ const getCreateRoomAccessToIcon = (access: CreateRoomAccess, type?: CreateRoomTy
  
  const getCreateRoomTypeToIcon = (type: CreateRoomType) => {
    if (type === CreateRoomType.VoiceRoom) return Icons.VolumeHigh;
@@ -19,7 +19,7 @@ index 94799f6..0162042 100644
    return Icons.Hash;
  };
  
-@@ -85,13 +86,15 @@ export function CreateRoomForm({
+@@ -95,13 +96,15 @@ export function CreateRoomForm({
  
    const [type, setType] = useState(defaultType ?? CreateRoomType.TextRoom);
    const [access, setAccess] = useState(
@@ -37,7 +37,7 @@ index 94799f6..0162042 100644
    const [knock, setKnock] = useState(false);
    const [advance, setAdvance] = useState(false);
  
-@@ -137,7 +140,7 @@ export function CreateRoomForm({
+@@ -150,7 +153,7 @@ export function CreateRoomForm({
      }
  
      let roomType: RoomType | undefined;
@@ -46,7 +46,7 @@ index 94799f6..0162042 100644
  
      create({
        version: selectedRoomVersion,
-@@ -147,10 +150,11 @@ export function CreateRoomForm({
+@@ -160,10 +163,11 @@ export function CreateRoomForm({
        name: roomName,
        topic: roomTopic || undefined,
        aliasLocalPart: publicRoom ? aliasLocalPart : undefined,
@@ -56,10 +56,10 @@ index 94799f6..0162042 100644
        allowFederation: federation,
        additionalCreators: allowAdditionalCreators ? additionalCreators : undefined,
 +      watch: type === CreateRoomType.WatchRoom,
-     }).then((roomId) => {
-       if (alive()) {
+     }).then(([, roomId]) => {
+       if (roomId && alive()) {
          onCreate?.(roomId);
-@@ -236,27 +240,27 @@ export function CreateRoomForm({
+@@ -249,27 +253,31 @@ export function CreateRoomForm({
              />
            </SequenceCard>
          )}
@@ -75,7 +75,11 @@ index 94799f6..0162042 100644
 +            description={
 +              encryption
 +                ? "Messages and calls can only be read by members. People who join later can't read messages sent before they joined. Can't be turned off after the room is created."
-+                : 'Not encrypted: the server can read messages and calls, and people who join later can read the whole history.'
++                : `Not encrypted: the server can read messages and calls, and ${
++                    access === CreateRoomAccess.Public
++                      ? 'anyone can read the whole history without joining.'
++                      : 'people who join later can read the whole history.'
++                  }`
 +            }
 +            after={
 +              <Switch variant="Primary" value={encryption} onChange={setEncryption} disabled={disabled} />

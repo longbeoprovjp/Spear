@@ -1,0 +1,24 @@
+diff --git a/src/client/syncWriter/utils.ts b/src/client/syncWriter/utils.ts
+index f3b1d58..fafac12 100644
+--- a/src/client/syncWriter/utils.ts
++++ b/src/client/syncWriter/utils.ts
+@@ -52,7 +52,7 @@ import {
+ } from '../storage/collections';
+ import { ThreadId } from '../../types/matrix/room';
+ import { getLatestEventSyncFilter } from '../filter';
+-import { replacement } from '../room/relations';
++import { reference, replacement } from '../room/relations';
+ 
+ export const writeAccountData = async (
+   ct: ClientContext,
+@@ -248,7 +248,9 @@ export const writeJoinRoomLatestEvent = async (
+         ? supportedTypes.includes(event.type) && !replacement(event)
+         : supportedTypes.includes(event.type);
+ 
+-      if (allow) {
++      // Spear: what a call sends (someone started it, raised a hand) is encrypted like a message, but
++      // refers to another event. It's nothing to read, so it doesn't make the room unread.
++      if (allow && !(event.type === 'm.room.encrypted' && reference(event))) {
+         roomLatestEventObjects.push({
+           id: roomId,
+           event,

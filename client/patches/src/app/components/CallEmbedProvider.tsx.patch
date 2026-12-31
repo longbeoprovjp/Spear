@@ -1,16 +1,32 @@
 diff --git a/src/app/components/CallEmbedProvider.tsx b/src/app/components/CallEmbedProvider.tsx
-index a6f6dec..aad9209 100644
+index 3abfcfc..b26e4cc 100644
 --- a/src/app/components/CallEmbedProvider.tsx
 +++ b/src/app/components/CallEmbedProvider.tsx
-@@ -36,6 +36,7 @@ import {
+@@ -39,7 +39,9 @@ import {
+   useCallMemberSoundSync,
    useCallStart,
  } from '../hooks/useCallEmbed';
++import { useCallKeys } from '../hooks/useKeys';
  import { callChatAtom, callEmbedAtom } from '../state/callEmbed';
 +import { playCallPaneAtom } from '../state/playCallPane';
  import { CallEmbed } from '../plugins/call';
  import { useSelectedRoom } from '../hooks/router/useSelectedRoom';
  import { ScreenSize, useScreenSizeContext } from '../hooks/useScreenSize';
-@@ -378,8 +379,11 @@ export function CallEmbedProvider({ children }: CallEmbedProviderProps) {
+@@ -403,11 +405,12 @@ function IncomingCallListener({ callEmbed, joined }: IncomingCallListenerProps)
+   ) : null;
+ }
+ 
+-function CallUtils({ embed }: { embed: CallEmbed }) {
++function CallUtils({ embed, joined }: { embed: CallEmbed; joined: boolean }) {
+   const setCallEmbed = useSetAtom(callEmbedAtom);
+ 
+   useCallMemberSoundSync(embed);
+   useCallThemeSync(embed);
++  useCallKeys(embed, joined);
+   useCallHangupEvent(
+     embed,
+     useCallback(() => {
+@@ -431,12 +434,15 @@ export function CallEmbedProvider({ children }: CallEmbedProviderProps) {
    const screenSize = useScreenSizeContext();
  
    const chatOnlyView = chat && screenSize !== ScreenSize.Desktop;
@@ -23,3 +39,8 @@ index a6f6dec..aad9209 100644
  
    return (
      <CallEmbedContextProvider value={callEmbed}>
+-      {callEmbed && <CallUtils embed={callEmbed} />}
++      {callEmbed && <CallUtils embed={callEmbed} joined={joined} />}
+       <CallEmbedRefContextProvider value={callEmbedRef}>
+         <IncomingCallListener callEmbed={callEmbed} joined={joined} />
+         {children}

@@ -1,108 +1,144 @@
 diff --git a/src/app/pages/client/ClientNonUIFeatures.tsx b/src/app/pages/client/ClientNonUIFeatures.tsx
-index ce952bf..9767a74 100644
+index bc9549b..1d673b6 100644
 --- a/src/app/pages/client/ClientNonUIFeatures.tsx
 +++ b/src/app/pages/client/ClientNonUIFeatures.tsx
-@@ -1,4 +1,4 @@
+@@ -8,7 +8,22 @@ Please see LICENSE file in root of repository for full details.
+ */
+ 
+ import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 -import { useAtomValue } from 'jotai';
-+import { useAtomValue, useSetAtom } from 'jotai';
- import React, { ReactNode, useCallback, useEffect, useRef } from 'react';
- import { useNavigate } from 'react-router-dom';
- import { RoomEvent, RoomEventHandlerMap } from 'matrix-js-sdk';
-@@ -26,6 +26,15 @@ import { getMxIdLocalPart, mxcUrlToHttp } from '../../utils/matrix';
- import { useSelectedRoom } from '../../hooks/router/useSelectedRoom';
- import { useInboxNotificationsSelected } from '../../hooks/router/useInbox';
- import { useMediaAuthentication } from '../../hooks/useMediaAuthentication';
 +import { SpearGeneralRoom } from './SpearGeneralRoom';
++import { SpearCallPermission } from './SpearCallPermission';
 +import { SpearLinkGuard } from './SpearLinkGuard';
 +import { buildPopup, SpearPopups, spearPopupsAtom } from './SpearPopups';
 +import { SpearTour } from './SpearTour';
++import { SpearKeepMessages } from './SpearKeepMessages';
++import { SpearCallGame } from './SpearCallGame';
++import { SpearVolumes } from './SpearVolumes';
 +import { SpearPushOpen } from './SpearPushOpen';
 +import { SpearPresence } from './SpearPresence';
 +import { SpearWatchCleanup } from './SpearWatchCleanup';
 +import { SpearMoveToSpaceHost } from '../../features/room-nav/SpearMoveToSpace';
 +import { playSynthSound } from '../../plugins/spear/notifySound';
- 
- function SystemEmojiFeature() {
-   const [twitterEmoji] = useSetting(settingsAtom, 'twitterEmoji');
-@@ -128,6 +137,9 @@ function InviteNotifications() {
++import { useSelectedRoom } from '../../hooks/router/useSelectedRoom';
++import { useMediaAuthentication } from '../../hooks/useMediaAuthentication';
++import { useAtomValue, useSetAtom } from 'jotai';
+ import { useNavigate } from 'react-router-dom';
+ import { useSetting } from '../../state/hooks/settings';
+ import { roomToNotificationsAtom } from '../../state/room/roomToNotifications';
+@@ -16,7 +31,7 @@ import { notificationPermission, setFavicon, tryNotify } from '../../utils/dom';
+ import LogoSVG from '../../../../public/res/svg/cinny.svg';
+ import LogoUnreadSVG from '../../../../public/res/svg/cinny-unread.svg';
+ import LogoHighlightSVG from '../../../../public/res/svg/cinny-highlight.svg';
+-import { getRoomsTotalNotifications } from '../../state/hooks/roomNotifications';
++import { getRoomTotalNotifications, getRoomsTotalNotifications } from '../../state/hooks/roomNotifications';
+ import { useClient } from '../../hooks/useClient';
+ import { getInboxInvitesPath, getInboxNotificationsPath } from '../pathUtils';
+ import InviteSound from '../../../../public/sound/invite.ogg';
+@@ -132,7 +147,13 @@ function MessageNotifications() {
+     [roomToNotifications]
    );
- }
  
-+// Spear: events already given one chance to decrypt before deciding whether to notify.
-+const decryptRetried = new WeakSet<object>();
-+
- function MessageNotifications() {
-   const audioRef = useRef<HTMLAudioElement>(null);
-   const notifRef = useRef<Notification>();
-@@ -136,6 +148,11 @@ function MessageNotifications() {
-   const useAuthentication = useMediaAuthentication();
-   const [showNotifications] = useSetting(settingsAtom, 'showNotifications');
-   const [notificationSound] = useSetting(settingsAtom, 'isNotificationSounds');
-+  // Spear: in-app popups and the chosen sound.
-+  const [popupPosition] = useSetting(settingsAtom, 'spearPopupPosition');
-+  const [popupPreview] = useSetting(settingsAtom, 'spearPopupPreview');
-+  const [spearSound] = useSetting(settingsAtom, 'spearSound');
+-  const prevNotificationCount = useRef(notifications.count);
++  const previousRooms = useRef(roomToNotifications);
++  const selectedRoom = useSelectedRoom();
++  const useAuthentication = useMediaAuthentication();
++  const [position] = useSetting('spearPopupPosition');
++  const [preview] = useSetting('spearPopupPreview');
++  const [sound] = useSetting('spearSound');
 +  const setPopups = useSetAtom(spearPopupsAtom);
  
-   const navigate = useNavigate();
-   const notificationSelected = useInboxNotificationsSelected();
-@@ -186,6 +203,16 @@ function MessageNotifications() {
-       data
-     ) => {
-       if (mx.getSyncState() !== 'SYNCING') return;
-+      // Spear: watch-room sync events (io.spear.watch) are encrypted like messages; decrypt
-+      // first so play/pause clicks never chime or pop up.
-+      if (mEvent.getType() === 'm.room.encrypted' && !decryptRetried.has(mEvent)) {
-+        decryptRetried.add(mEvent);
-+        mx.decryptEventIfNeeded(mEvent)
-+          .catch(() => undefined)
-+          .then(() => handleTimelineEvent(mEvent, room, toStartOfTimeline, removed, data));
-+        return;
-+      }
-+      if (mEvent.getType().startsWith('io.spear.')) return;
-       if (document.hasFocus() && (selectedRoomId === room?.roomId || notificationSelected)) return;
-       if (
-         !room ||
-@@ -226,8 +253,15 @@ function MessageNotifications() {
-         });
-       }
+   const [showNotifications] = useSetting('showNotifications');
+   const [notificationSound] = useSetting('isNotificationSounds');
+@@ -142,7 +163,7 @@ function MessageNotifications() {
+       const noti = new window.Notification(total === 1 ? 'New message' : `${total} new messages`, {
+         icon: LogoSVG,
+         badge: LogoSVG,
+-        body: 'You have unread notifications in Cinny.',
++        body: 'You have unread notifications in Spear.',
+         silent: true,
+         tag: 'cinny-messages',
+       });
+@@ -159,22 +180,49 @@ function MessageNotifications() {
+     [navigate]
+   );
  
-+      // Spear: popup while Spear is on screen (the desktop notification covers other times).
-+      if (popupPosition !== 'off' && document.visibilityState === 'visible') {
-+        buildPopup(mx, room, mEvent, popupPreview, useAuthentication).then((popup) => {
-+          if (popup) setPopups((list) => [...list.filter((p) => p.id !== popup.id), popup].slice(-3));
-+        });
-+      }
-+
-       if (notificationSound) {
--        playSound();
-+        if (!playSynthSound(spearSound)) playSound();
-       }
-     };
-     mx.on(RoomEvent.Timeline, handleTimelineEvent);
-@@ -243,6 +277,10 @@ function MessageNotifications() {
-     notify,
-     selectedRoomId,
-     useAuthentication,
-+    popupPosition,
-+    popupPreview,
-+    spearSound,
-+    setPopups,
-   ]);
++  // Spear: what was already unread when the app opened isn't news. The counts arrive in a few steps
++  // right after the first sync, so wait a moment.
++  const started = useRef(false);
+   useEffect(() => {
+-    const previousCount = prevNotificationCount.current;
+-    if (document.hasFocus()) return;
+-
+-    if (notifications.count > previousCount) {
+-      if (notificationSound) {
+-        play();
+-      }
+-
+-      if (showNotifications && notificationPermission('granted')) {
+-        tryNotify(() => notify(notifications.count));
+-      }
+-    }
++    let timer: number | undefined;
++    const start = () => {
++      if (ct.firstSync.read) return;
++      window.clearTimeout(timer);
++      timer = window.setTimeout(() => {
++        started.current = true;
++      }, 2000);
++    };
++    start();
++    const unsubscribe = ct.firstSync.subscribe(start);
++    return () => {
++      unsubscribe();
++      window.clearTimeout(timer);
++      started.current = false;
++    };
++  }, [ct]);
  
-   return (
-@@ -265,6 +303,14 @@ export function ClientNonUIFeatures({ children }: ClientNonUIFeaturesProps) {
+-    prevNotificationCount.current = notifications.count;
+-  }, [notifications, notificationSound, showNotifications, ct, notify, play]);
++  useEffect(() => {
++    const previous = previousRooms.current;
++    previousRooms.current = roomToNotifications;
++    if (!started.current) return;
++    roomToNotifications.forEach((value, roomId) => {
++      if (getRoomTotalNotifications(value).count <= getRoomTotalNotifications(previous.get(roomId)).count) return;
++      if (roomId === selectedRoom && document.hasFocus()) return;
++      const event = ct.roomToLatestEvent.read.get(roomId);
++      if (!event || event.sender === ct.session.userId) return;
++      buildPopup(ct, roomId, event, preview, useAuthentication).then((popup) => {
++        if (!popup) return;
++        if (position !== 'off' && document.visibilityState === 'visible') {
++          setPopups((list) => [...list.filter((p) => p.id !== popup.id), popup].slice(-3));
++        }
++        if (notificationSound && !playSynthSound(sound)) play();
++        if (!document.hasFocus() && showNotifications && notificationPermission('granted')) {
++          tryNotify(() => notify(notifications.count));
++        }
++      }).catch(console.error);
++    });
++  }, [ct, roomToNotifications, selectedRoom, preview, useAuthentication, position, setPopups,
++    notificationSound, sound, play, showNotifications, notify, notifications]);
+ 
+   return null;
+ }
+@@ -187,6 +235,18 @@ export function ClientNonUIFeatures() {
        <FaviconUpdater />
        <InviteNotifications />
        <MessageNotifications />
 +      <SpearGeneralRoom />
++      <SpearCallPermission />
 +      <SpearLinkGuard />
 +      <SpearPopups />
 +      <SpearTour />
++      <SpearKeepMessages />
++      <SpearCallGame />
++      <SpearVolumes />
 +      <SpearPushOpen />
 +      <SpearPresence />
 +      <SpearWatchCleanup />
 +      <SpearMoveToSpaceHost />
-       {children}
      </>
    );
+ }

@@ -1,8 +1,8 @@
 diff --git a/src/app/pages/paths.ts b/src/app/pages/paths.ts
-index 9cf4bfb..7ea4e99 100644
+index 1596ab3..6121b0e 100644
 --- a/src/app/pages/paths.ts
 +++ b/src/app/pages/paths.ts
-@@ -76,6 +76,13 @@ export const EXPLORE_SERVER_PATH = `/explore/${_SERVER_PATH}`;
+@@ -85,6 +85,13 @@ export const EXPLORE_SERVER_PATH = `/explore/${_SERVER_PATH}`;
  
  export const CREATE_PATH = '/create';
  

@@ -1,10 +1,11 @@
+import { request, MatrixError, enc } from './matrix';
 // Spear: extra profile features.
 //   * Pronouns, stored as a custom profile field (Matrix 1.16 extended profiles, which
 //     continuwuity supports), so every Spear client can show them on profile cards.
 //   * Password change for the signed-in account (user-interactive auth with the current password).
 import { useEffect, useState } from 'react';
-import { MatrixClient, MatrixError, Method } from 'matrix-js-sdk';
-import { useMatrixClient } from '../../hooks/useMatrixClient';
+import type { ClientContext as MatrixClient } from '../../../client/context';
+import { useClient } from '../../hooks/useClient';
 
 export const PRONOUNS_FIELD = 'io.spear.pronouns';
 export const PRONOUNS_MAX = 24;
@@ -22,7 +23,7 @@ export async function fetchPronouns(mx: MatrixClient, userId: string): Promise<s
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   let value = '';
   try {
-    const res = await mx.http.authedRequest<Record<string, unknown>>(Method.Get, fieldPath(userId));
+    const res = await request<Record<string, unknown>>(mx, 'GET', fieldPath(userId));
     const v = res?.[PRONOUNS_FIELD];
     value = typeof v === 'string' ? v.slice(0, PRONOUNS_MAX) : '';
   } catch {
@@ -33,20 +34,20 @@ export async function fetchPronouns(mx: MatrixClient, userId: string): Promise<s
 }
 
 export async function setMyPronouns(mx: MatrixClient, pronouns: string): Promise<void> {
-  const userId = mx.getUserId();
+  const userId = mx.session.userId;
   if (!userId) throw new Error('Not signed in');
   const value = pronouns.trim().slice(0, PRONOUNS_MAX);
   if (value) {
-    await mx.http.authedRequest(Method.Put, fieldPath(userId), undefined, { [PRONOUNS_FIELD]: value });
+    await request(mx, 'PUT', fieldPath(userId), { [PRONOUNS_FIELD]: value });
   } else {
-    await mx.http.authedRequest(Method.Delete, fieldPath(userId));
+    await request(mx, 'DELETE', fieldPath(userId));
   }
   cache.set(userId, { value, at: Date.now() });
   listeners.forEach((l) => l());
 }
 
 export function useUserPronouns(userId: string): string {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const [pronouns, setPronouns] = useState(() => cache.get(userId)?.value ?? '');
 
   useEffect(() => {
@@ -74,7 +75,7 @@ export async function changePassword(
   newPassword: string,
   logoutOtherDevices: boolean
 ): Promise<void> {
-  const userId = mx.getUserId();
+  const userId = mx.session.userId;
   if (!userId) throw new Error('Not signed in');
   const body: Record<string, unknown> = {
     new_password: newPassword,
@@ -84,7 +85,7 @@ export async function changePassword(
   // Step 1: the server answers 401 with a session id for user-interactive auth.
   let session: string | undefined;
   try {
-    await mx.http.authedRequest(Method.Post, '/account/password', undefined, body);
+    await request(mx, 'POST', '/account/password', body);
     return; // no extra auth required
   } catch (e) {
     const err = e as MatrixError;
@@ -94,7 +95,7 @@ export async function changePassword(
 
   // Step 2: prove it's us with the current password.
   try {
-    await mx.http.authedRequest(Method.Post, '/account/password', undefined, {
+    await request(mx, 'POST', '/account/password', {
       ...body,
       auth: {
         type: 'm.login.password',
@@ -118,7 +119,7 @@ const OLD_SUFFIX = '🏳️‍⚧️';
 const CLEANUP_KEY = 'spear.displayname-flag-cleanup';
 
 export async function removeServerAddedFlag(mx: MatrixClient): Promise<void> {
-  const userId = mx.getUserId();
+  const userId = mx.session.userId;
   if (!userId) return;
   const doneKey = `${CLEANUP_KEY}.${userId}`;
   try {
@@ -127,10 +128,10 @@ export async function removeServerAddedFlag(mx: MatrixClient): Promise<void> {
     return;
   }
   try {
-    const { displayname } = await mx.getProfileInfo(userId);
+    const { displayname } = await request<{displayname?: string}>(mx, 'GET', '/profile/' + enc(userId));
     if (typeof displayname === 'string' && displayname.trimEnd().endsWith(OLD_SUFFIX)) {
       const cleaned = displayname.trimEnd().slice(0, -OLD_SUFFIX.length).trimEnd();
-      if (cleaned) await mx.setDisplayName(cleaned);
+      if (cleaned) await request(mx, 'PUT', '/profile/' + enc(userId) + '/displayname', { displayname: cleaned });
     }
     localStorage.setItem(doneKey, '1');
   } catch {

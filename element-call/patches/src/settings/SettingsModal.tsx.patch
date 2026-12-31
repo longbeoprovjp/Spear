@@ -1,16 +1,16 @@
 diff --git a/src/settings/SettingsModal.tsx b/src/settings/SettingsModal.tsx
-index 4eb1efd..fd7c1da 100644
+index f1f40a6..17c7341 100644
 --- a/src/settings/SettingsModal.tsx
 +++ b/src/settings/SettingsModal.tsx
-@@ -28,6 +28,7 @@ import {
+@@ -26,6 +26,7 @@ import {
+ } from "./settings";
  import { PreferencesSettingsTab } from "./PreferencesSettingsTab";
  import { Slider } from "../Slider";
- import { DeviceSelection } from "./DeviceSelection";
 +import { SpearNoiseFilterSelection } from "./SpearNoiseFilterSelection";
- import { useTrackProcessor } from "../livekit/TrackProcessorContext";
- import { DeveloperSettingsTab } from "./DeveloperSettingsTab";
- import { FieldRow, InputField } from "../input/Input";
-@@ -133,6 +134,8 @@ export const SettingsModal: FC<Props> = ({
+ import { DeviceSelection } from "./DeviceSelection";
+ import { useBackgroundEffects } from "../tracks/BackgroundEffectsContext";
+ import {
+@@ -168,6 +169,8 @@ export const SettingsModal: FC<Props> = ({
                }
              />
            )}

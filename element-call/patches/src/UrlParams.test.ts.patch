@@ -1,0 +1,19 @@
+diff --git a/src/UrlParams.test.ts b/src/UrlParams.test.ts
+index ee29b4c..62c27ce 100644
+--- a/src/UrlParams.test.ts
++++ b/src/UrlParams.test.ts
+@@ -310,6 +310,14 @@ describe("UrlParams", () => {
+       });
+     });
+ 
++    it("sends no notification with sendNotificationType=none", () => {
++      expect(
++        computeUrlParams(
++          "?intent=start_call&widgetId=1234&parentUrl=parent.org&sendNotificationType=none",
++        ).sendNotificationType,
++      ).toBeUndefined();
++    });
++
+     it("accepts join_existing", () => {
+       expect(
+         computeUrlParams(

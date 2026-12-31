@@ -38,20 +38,33 @@ fn is_steam_id(s: &str) -> bool {
 
 /// Accepts a profile link (steamcommunity.com/id/name or /profiles/7656...), a custom URL name,
 /// or a SteamID64, and checks the profile is public.
-pub async fn resolve_player(http: &reqwest::Client, key: &str, input: &str) -> Result<Player, ApiError> {
+pub async fn resolve_player(
+    http: &reqwest::Client,
+    key: &str,
+    input: &str,
+) -> Result<Player, ApiError> {
     let bad = |m: &str| err(StatusCode::BAD_REQUEST, m);
     let input = input.trim().trim_end_matches('/');
     if input.is_empty() || input.len() > 200 {
         return Err(bad("paste your Steam profile link"));
     }
-    let tail = |marker: &str| input.split(marker).nth(1).map(|s| s.split('/').next().unwrap_or("").to_string());
+    let tail = |marker: &str| {
+        input
+            .split(marker)
+            .nth(1)
+            .map(|s| s.split('/').next().unwrap_or("").to_string())
+    };
     let steam_id = if is_steam_id(input) {
         input.to_string()
     } else if let Some(id) = tail("/profiles/").filter(|s| is_steam_id(s)) {
         id
     } else {
         let vanity = tail("/id/").unwrap_or_else(|| input.to_string());
-        if vanity.is_empty() || !vanity.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        if vanity.is_empty()
+            || !vanity
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
             return Err(bad("that doesn't look like a Steam profile link"));
         }
         let v: Value = http
@@ -65,20 +78,38 @@ pub async fn resolve_player(http: &reqwest::Client, key: &str, input: &str) -> R
             .unwrap_or(Value::Null);
         match v["response"]["steamid"].as_str() {
             Some(id) if is_steam_id(id) => id.to_string(),
-            _ => return Err(bad("Steam doesn't know that profile name; paste the full profile link")),
+            _ => {
+                return Err(bad(
+                    "Steam doesn't know that profile name; paste the full profile link",
+                ))
+            }
         }
     };
 
-    let players = summaries(http, key, std::slice::from_ref(&steam_id)).await.map_err(|_| err(StatusCode::BAD_GATEWAY, "couldn't reach Steam"))?;
-    let p = players.first().ok_or_else(|| bad("Steam doesn't know that profile"))?;
+    let players = summaries(http, key, std::slice::from_ref(&steam_id))
+        .await
+        .map_err(|_| err(StatusCode::BAD_GATEWAY, "couldn't reach Steam"))?;
+    let p = players
+        .first()
+        .ok_or_else(|| bad("Steam doesn't know that profile"))?;
     if p["communityvisibilitystate"].as_i64() != Some(3) {
         return Err(bad("that Steam profile is private. In Steam: Edit Profile → Privacy Settings → set My profile and Game details to Public"));
     }
-    Ok(Player { steam_id, persona: p["personaname"].as_str().unwrap_or("Steam player").to_string() })
+    Ok(Player {
+        steam_id,
+        persona: p["personaname"]
+            .as_str()
+            .unwrap_or("Steam player")
+            .to_string(),
+    })
 }
 
 /// GetPlayerSummaries for up to 100 ids. Never logs the URL (it contains the key).
-async fn summaries(http: &reqwest::Client, key: &str, ids: &[String]) -> Result<Vec<Value>, String> {
+async fn summaries(
+    http: &reqwest::Client,
+    key: &str,
+    ids: &[String],
+) -> Result<Vec<Value>, String> {
     let res = http
         .get(format!("{API}/ISteamUser/GetPlayerSummaries/v2/"))
         .query(&[("key", key), ("steamids", &ids.join(","))])
@@ -89,7 +120,10 @@ async fn summaries(http: &reqwest::Client, key: &str, ids: &[String]) -> Result<
         return Err(format!("Steam answered {}", res.status()));
     }
     let v: Value = res.json().await.map_err(|e| e.without_url().to_string())?;
-    Ok(v["response"]["players"].as_array().cloned().unwrap_or_default())
+    Ok(v["response"]["players"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default())
 }
 
 fn activity_of(p: &Value, now: u64) -> Activity {
@@ -99,7 +133,11 @@ fn activity_of(p: &Value, now: u64) -> Activity {
         game_id: s("gameid"),
         game: s("gameextrainfo"),
         lobby: s("lobbysteamid"),
-        server: if server.starts_with("0.0.0.0") { String::new() } else { server },
+        server: if server.starts_with("0.0.0.0") {
+            String::new()
+        } else {
+            server
+        },
         since: now,
     }
 }
@@ -116,28 +154,54 @@ fn duration(secs: u64) -> String {
 }
 
 /// The messages for one player's change, as (plain text, HTML).
-fn changes(bots: &Bots, steam_id: &str, persona: &str, old: &Activity, new: &Activity, now: u64) -> Vec<(String, String)> {
+fn changes(
+    bots: &Bots,
+    steam_id: &str,
+    persona: &str,
+    old: &Activity,
+    new: &Activity,
+    now: u64,
+) -> Vec<(String, String)> {
     let p = escape_html(persona);
-    let game_name = |a: &Activity| if a.game.is_empty() { "a game".to_string() } else { a.game.clone() };
+    let game_name = |a: &Activity| {
+        if a.game.is_empty() {
+            "a game".to_string()
+        } else {
+            a.game.clone()
+        }
+    };
     let mut out = Vec::new();
     if old.game_id != new.game_id {
         if !old.game_id.is_empty() {
             let g = game_name(old);
             let d = duration(now.saturating_sub(old.since));
-            out.push((format!("{persona} stopped playing {g} ({d})."), format!("{p} stopped playing <b>{}</b> ({d}).", escape_html(&g))));
+            out.push((
+                format!("{persona} stopped playing {g} ({d})."),
+                format!("{p} stopped playing <b>{}</b> ({d}).", escape_html(&g)),
+            ));
         }
         if !new.game_id.is_empty() {
             let g = game_name(new);
-            out.push((format!("🎮 {persona} started playing {g}."), format!("🎮 {p} started playing <b>{}</b>.", escape_html(&g))));
+            out.push((
+                format!("🎮 {persona} started playing {g}."),
+                format!("🎮 {p} started playing <b>{}</b>.", escape_html(&g)),
+            ));
         }
     }
     let base = format!("https://{}/api/bots/steam/join", bots.host);
     if !new.lobby.is_empty() && new.lobby != old.lobby && !new.game_id.is_empty() {
-        let link = format!("{base}?app={}&lobby={}&id={steam_id}", new.game_id, new.lobby);
+        let link = format!(
+            "{base}?app={}&lobby={}&id={steam_id}",
+            new.game_id, new.lobby
+        );
         let g = game_name(new);
         out.push((
             format!("🟢 {persona} is in a lobby in {g}. Join: {link}"),
-            format!("🟢 {p} is in a lobby in <b>{}</b>. <a href=\"{}\">Join lobby</a> (opens Steam)", escape_html(&g), escape_html(&link)),
+            format!(
+                "🟢 {p} is in a lobby in <b>{}</b>. <a href=\"{}\">Join lobby</a> (opens Steam)",
+                escape_html(&g),
+                escape_html(&link)
+            ),
         ));
     }
     if !new.server.is_empty() && new.server != old.server {
@@ -145,14 +209,20 @@ fn changes(bots: &Bots, steam_id: &str, persona: &str, old: &Activity, new: &Act
         let g = game_name(new);
         out.push((
             format!("{persona} joined a server in {g}. Join: {link}"),
-            format!("{p} joined a server in <b>{}</b>. <a href=\"{}\">Join server</a> (opens Steam)", escape_html(&g), escape_html(&link)),
+            format!(
+                "{p} joined a server in <b>{}</b>. <a href=\"{}\">Join server</a> (opens Steam)",
+                escape_html(&g),
+                escape_html(&link)
+            ),
         ));
     }
     out
 }
 
 pub fn spawn(bots: Arc<Bots>) {
-    let (Some(key), true) = (bots.steam_key.clone(), bots.matrix.is_some()) else { return };
+    let (Some(key), true) = (bots.steam_key.clone(), bots.matrix.is_some()) else {
+        return;
+    };
     tokio::spawn(async move {
         let mut last: HashMap<String, Activity> = HashMap::new();
         loop {
@@ -165,7 +235,10 @@ pub fn spawn(bots: Arc<Bots>) {
                 }
             }
             let ids: Vec<String> = by_player.keys().cloned().collect();
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
             for chunk in ids.chunks(100) {
                 let players = match summaries(&bots.http, &key, chunk).await {
                     Ok(p) => p,
@@ -175,7 +248,9 @@ pub fn spawn(bots: Arc<Bots>) {
                     }
                 };
                 for p in players {
-                    let Some(id) = p["steamid"].as_str() else { continue };
+                    let Some(id) = p["steamid"].as_str() else {
+                        continue;
+                    };
                     let mut new = activity_of(&p, now);
                     let persona = p["personaname"].as_str().unwrap_or("Steam player");
                     let Some(old) = last.get(id).cloned() else {
@@ -204,7 +279,13 @@ mod tests {
     use super::*;
 
     fn act(game_id: &str, game: &str, lobby: &str, server: &str, since: u64) -> Activity {
-        Activity { game_id: game_id.into(), game: game.into(), lobby: lobby.into(), server: server.into(), since }
+        Activity {
+            game_id: game_id.into(),
+            game: game.into(),
+            lobby: lobby.into(),
+            server: server.into(),
+            since,
+        }
     }
 
     #[test]
@@ -229,9 +310,21 @@ mod tests {
         assert!(m[0].1.contains("https://chat.example/api/bots/steam/join?app=730&amp;lobby=109775241000000000&amp;id=76561197960287930")
             || m[0].1.contains("https://chat.example/api/bots/steam/join?app=730&lobby=109775241000000000&id=76561197960287930"));
 
-        let m = changes(&bots, "76561197960287930", "<b>Kai</b>", &lobby, &idle, 100 + 3720);
+        let m = changes(
+            &bots,
+            "76561197960287930",
+            "<b>Kai</b>",
+            &lobby,
+            &idle,
+            100 + 3720,
+        );
         assert_eq!(m.len(), 1);
-        assert!(m[0].0.contains("stopped playing Counter-Strike 2 (1 h 2 min)"));
-        assert!(m[0].1.starts_with("&lt;b&gt;Kai"), "persona is escaped in HTML");
+        assert!(m[0]
+            .0
+            .contains("stopped playing Counter-Strike 2 (1 h 2 min)"));
+        assert!(
+            m[0].1.starts_with("&lt;b&gt;Kai"),
+            "persona is escaped in HTML"
+        );
     }
 }

@@ -1,6 +1,6 @@
 // Spear: soundboard in the call control bar. Lists the server's sounds (spear-api) and plays
 // the chosen one into the call through our Element Call fork.
-import React, { MouseEventHandler, useCallback, useState } from 'react';
+import React, { MouseEventHandler, useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Box,
@@ -19,33 +19,59 @@ import {
 } from 'folds';
 import FocusTrap from 'focus-trap-react';
 import { stopPropagation } from '../../utils/keyboard';
-import { useMatrixClient } from '../../hooks/useMatrixClient';
+import { useClient } from '../../hooks/useClient';
 import { CallEmbed } from '../../plugins/call';
-import { listSounds, playSoundInCall, Sound, stopSoundsInCall } from '../../plugins/spear/api';
+import {
+  listSounds,
+  playSoundInCall,
+  savedSounds,
+  Sound,
+  SoundList,
+  stopSoundsInCall,
+} from '../../plugins/spear/api';
+import { nameMatches, uploadersOf } from '../../plugins/spear/nameFilter';
+import { SearchField, UploaderFilter } from '../../pages/client/SpearFilter';
 import { getSoundboardPath } from '../../pages/pathUtils';
 
 type SoundboardButtonProps = {
   callEmbed: CallEmbed;
 };
 export function SoundboardButton({ callEmbed }: SoundboardButtonProps) {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const navigate = useNavigate();
   const [cords, setCords] = useState<RectCords>();
-  const [sounds, setSounds] = useState<Sound[]>();
+  const [data, setData] = useState<SoundList>();
+  const [query, setQuery] = useState('');
+  const [uploader, setUploader] = useState('');
   const [error, setError] = useState<string>();
   const [playing, setPlaying] = useState<string>();
 
+  const uploaders = uploadersOf(data?.sounds ?? []);
+  const selected = uploaders.includes(uploader) ? uploader : '';
+  const sounds = data?.sounds.filter(
+    (s) => nameMatches(s.name, query) && (!selected || s.uploader === selected)
+  );
+
+  // Only the newest answer counts, see the Soundboard page.
+  const request = useRef(0);
   const load = useCallback(async () => {
+    request.current += 1;
+    const ticket = request.current;
     try {
-      setSounds((await listSounds(mx)).sounds);
+      const list = await listSounds(mx);
+      if (ticket !== request.current) return;
+      setData(list);
       setError(undefined);
     } catch (e) {
+      if (ticket !== request.current) return;
       setError(e instanceof Error ? e.message : String(e));
     }
   }, [mx]);
 
   const handleOpen: MouseEventHandler<HTMLButtonElement> = (evt) => {
+    setQuery('');
     setCords(evt.currentTarget.getBoundingClientRect());
+    setData((shown) => savedSounds(mx) ?? shown);
     load();
   };
 
@@ -77,16 +103,32 @@ export function SoundboardButton({ callEmbed }: SoundboardButtonProps) {
         >
           <Menu style={{ width: toRem(320) }}>
             <Box direction="Column" gap="200" style={{ padding: config.space.S300 }}>
+              {data && data.sounds.length > 0 && (
+                <SearchField label="Search sounds" value={query} onChange={setQuery} />
+              )}
               <Text size="L400">Soundboard</Text>
+              {data && data.sounds.length > 0 && (
+                <UploaderFilter
+                  uploaders={uploaders}
+                  me={data.me}
+                  value={selected}
+                  onChange={setUploader}
+                />
+              )}
               {error && (
                 <Text size="T200" style={{ color: 'var(--tc-critical-normal, #c33)' }}>
                   {error}
                 </Text>
               )}
-              {!sounds && !error && <Spinner size="200" />}
-              {sounds?.length === 0 && (
+              {!data && !error && <Spinner size="200" />}
+              {data?.sounds.length === 0 && (
                 <Text size="T200" priority="300">
                   No sounds yet. Add some on the Soundboard page.
+                </Text>
+              )}
+              {data && data.sounds.length > 0 && sounds?.length === 0 && (
+                <Text size="T200" priority="300">
+                  No sounds match.
                 </Text>
               )}
               {sounds && sounds.length > 0 && (
@@ -113,7 +155,7 @@ export function SoundboardButton({ callEmbed }: SoundboardButtonProps) {
                   </Box>
                 </Scroll>
               )}
-              {sounds && sounds.length > 0 && (
+              {data && data.sounds.length > 0 && (
                 <Button
                   size="300"
                   radii="300"

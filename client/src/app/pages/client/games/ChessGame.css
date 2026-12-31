@@ -1,0 +1,21 @@
+/* Spear: the board's letters and numbers inside their own squares at every size (chessground's own
+   offsets are for one large board and put the last letter outside a small one). */
+.cg-wrap coords.ranks {
+  top: 0;
+  left: 2px;
+}
+.cg-wrap coords.ranks coord {
+  flex: 1 1 0;
+  transform: none;
+}
+.cg-wrap coords.files {
+  bottom: 0;
+  left: 0;
+  height: 12px;
+  line-height: 12px;
+  text-align: right;
+}
+.cg-wrap coords.files coord {
+  flex: 1 1 0;
+  padding-right: 2px;
+}

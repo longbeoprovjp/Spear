@@ -1,23 +1,33 @@
 diff --git a/src/app/pages/client/home/Home.tsx b/src/app/pages/client/home/Home.tsx
-index d87db96..71d2b46 100644
+index e2e7eed..09c5583 100644
 --- a/src/app/pages/client/home/Home.tsx
 +++ b/src/app/pages/client/home/Home.tsx
-@@ -19,6 +19,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
- import { useAtom, useAtomValue } from 'jotai';
+@@ -27,6 +27,8 @@ import {
+ import { useVirtualizer } from '@tanstack/react-virtual';
+ import { useAtom } from 'jotai';
  import FocusTrap from 'focus-trap-react';
- import { factoryRoomIdByActivity, factoryRoomIdByAtoZ } from '../../../utils/sort';
++import { getMxIdServer } from '../../../utils/matrix';
 +import { generalAlias } from '../SpearGeneralRoom';
+ import { activityTsScope, factoryRoomIdByActivity, factoryRoomIdByAtoZ } from '../../../utils/sort';
  import {
    NavButton,
-   NavCategory,
-@@ -215,6 +216,10 @@ export function Home() {
-         ? factoryRoomIdByActivity(mx)
-         : factoryRoomIdByAtoZ(mx)
-     );
-+    // Spear: the server's general chat always comes first.
-+    const general = generalAlias(mx.getDomain() ?? '');
-+    const at = items.findIndex((id) => mx.getRoom(id)?.getCanonicalAlias() === general);
-+    if (at > 0) items.unshift(...items.splice(at, 1));
-     if (closedCategories.has(DEFAULT_CATEGORY_ID)) {
-       return items.filter((rId) => roomToUnread.has(rId) || rId === selectedRoomId);
+@@ -254,12 +256,13 @@ export function Home() {
+         })
+         .sort(factoryRoomIdByActivity(activityTsScope(ct, roomToLatestEvent)));
      }
+-    if (sortByActivity) {
+-      return Array.from(rooms).sort(
+-        factoryRoomIdByActivity(activityTsScope(ct, roomToLatestEvent))
+-      );
+-    }
+-    return Array.from(rooms).sort(factoryRoomIdByAtoZ(getRoomName));
++    const items = Array.from(rooms).sort(
++      sortByActivity ? factoryRoomIdByActivity(activityTsScope(ct, roomToLatestEvent)) : factoryRoomIdByAtoZ(getRoomName)
++    );
++    const general = generalAlias(getMxIdServer(ct.session.userId) ?? '');
++    const at = items.findIndex((id) => ct.roomToAlias.read.get(id) === general);
++    if (at > 0) items.unshift(...items.splice(at, 1));
++    return items;
+   }, [
+     ct,
+     getRoomName,

@@ -1,8 +1,8 @@
 diff --git a/src/app/components/create-room/types.ts b/src/app/components/create-room/types.ts
-index 8b54587..462626f 100644
+index 05dc438..9a1e3ab 100644
 --- a/src/app/components/create-room/types.ts
 +++ b/src/app/components/create-room/types.ts
-@@ -1,6 +1,8 @@
+@@ -10,6 +10,8 @@ Please see LICENSE file in root of repository for full details.
  export enum CreateRoomType {
    TextRoom = 'text',
    VoiceRoom = 'voice',

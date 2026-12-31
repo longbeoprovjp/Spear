@@ -1,0 +1,38 @@
+diff --git a/src/room/InCallView.tsx b/src/room/InCallView.tsx
+index 73c9bb3..0fd6c13 100644
+--- a/src/room/InCallView.tsx
++++ b/src/room/InCallView.tsx
+@@ -89,7 +89,6 @@ import {
+   customTransport,
+   echoCancellationSetting,
+   matrixRTCMode as matrixRTCModeSetting,
+-  noiseSuppressionSetting,
+   parseResolution,
+   screenShareBitrate,
+   screenShareCodec,
+@@ -102,6 +101,8 @@ import {
+   createSentCallNotification$,
+ } from "../state/CallViewModel/CallNotificationLifecycle.ts";
+ import { ReactionsReader } from "../reactions/ReactionsReader";
++import { configureSpearCall } from "../livekit/spearCall";
++import { browserNoiseSuppression } from "../livekit/spearNoiseFilter";
+ import { MemberAudioRenderer } from "../tracks/MemberAudioRenderer.tsx";
+ import { muteAllAudio$ } from "../state/MuteAllAudioModel.ts";
+ import { useMediaDevices } from "../MediaDevicesContext.ts";
+@@ -852,7 +853,7 @@ export function captureSettings(): CaptureSettings {
+   return {
+     audio: {
+       echoCancellation: echoCancellationSetting.getValue(),
+-      noiseSuppression: noiseSuppressionSetting.getValue(),
++      noiseSuppression: browserNoiseSuppression(),
+       autoGainControl: autoGainControlSetting.getValue(),
+     },
+     camera: cameraSettings,
+@@ -869,6 +870,7 @@ export function rtcParticipationOptions(
+   urlParams: ReturnType<typeof useUrlParams>,
+ ): Omit<RTCParticipationOptions, "publish"> {
+   const config = Config.get();
++  configureSpearCall();
+   const session = config.matrix_rtc_session;
+   return {
+     // matrix_rtc_mode in config.json overrides the user's Developer Settings

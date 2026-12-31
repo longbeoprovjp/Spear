@@ -1,28 +1,28 @@
 diff --git a/src/app/plugins/call/CallEmbed.ts b/src/app/plugins/call/CallEmbed.ts
-index 8d03bc8..cb97443 100644
+index 0550dad..b1bbcaf 100644
 --- a/src/app/plugins/call/CallEmbed.ts
 +++ b/src/app/plugins/call/CallEmbed.ts
-@@ -17,6 +17,7 @@ import {
- } from 'matrix-widget-api';
- import { CallWidgetDriver } from './CallWidgetDriver';
- import { trimTrailingSlash } from '../../utils/common';
-+import { isWatchRoom } from '../spear/watch';
- import {
-   ElementCallIntent,
-   ElementCallThemeKind,
-@@ -108,6 +109,11 @@ export class CallEmbed {
+@@ -112,11 +112,18 @@ export class CallEmbed implements Disposable {
        header: 'none',
      });
  
-+    // Spear: only Watch Together calls pause video nobody is watching (element-call livekit/options.ts).
-+    if (isWatchRoom(room)) {
++    if (ct.state.join.watchRoom.read.some((item) => item.roomId === roomId)) {
 +      params.append('spearWatch', 'true');
 +    }
 +
-     if (!room.isCallRoom() && CallEmbed.startingCall(intent)) {
+     const createEvent = ct.state.join.create.read.find((evt) => evt.roomId === roomId)?.event;
+     const roomType = ObjectReader.string(createEvent?.content, 'type');
+-    if (roomType === RoomType.Call && CallEmbed.startingCall(intent)) {
++    if (roomType !== RoomType.Call && CallEmbed.startingCall(intent)) {
        params.append('sendNotificationType', CallEmbed.dmCall(intent) ? 'ring' : 'notification');
      }
-@@ -139,7 +145,10 @@ export class CallEmbed {
++    // Spear: joining a voice room is no news. Left out, Element Call would send "notification", which
++    // marks the room unread for everyone else.
++    if (roomType === RoomType.Call) params.append('sendNotificationType', 'none');
+ 
+     const widgetUrl = new URL(
+       `${trimTrailingSlash(import.meta.env.BASE_URL)}/public/element-call/index.html`,
+@@ -145,7 +152,10 @@ export class CallEmbed implements Disposable {
      iframe.title = 'Call Embed';
      iframe.sandbox =
        'allow-forms allow-scripts allow-same-origin allow-popups allow-modals allow-downloads';

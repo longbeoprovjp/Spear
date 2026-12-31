@@ -4,9 +4,11 @@ COPY Cargo.toml ./
 COPY src ./src
 RUN cargo build --release
 
-FROM debian:bookworm-slim
+# A new Docker volume inherits the directory ownership from the image.
+RUN mkdir -p /runtime/var/lib/spear/sounds /runtime/var/lib/spear/bots
+
+FROM gcr.io/distroless/cc-debian12:nonroot
+COPY --chown=65534:65534 --from=build /runtime/var/lib/spear/ /var/lib/spear/
 COPY --from=build /src/target/release/spear-api /usr/local/bin/spear-api
-# Soundboard storage (a Docker volume is mounted here and inherits this ownership).
-RUN mkdir -p /var/lib/spear/sounds /var/lib/spear/bots && chown -R 65534:65534 /var/lib/spear
 USER 65534
 CMD ["spear-api"]

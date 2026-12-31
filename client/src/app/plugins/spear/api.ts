@@ -1,6 +1,6 @@
 // Spear: client for the Spear extras served by spear-api (/api/*): the soundboard and GIF
 // search. Every call is authenticated with the user's Matrix access token.
-import { MatrixClient } from 'matrix-js-sdk';
+import type { ClientContext } from '../../../client/context';
 import { CallEmbed } from '../call';
 
 export type Sound = {
@@ -45,9 +45,13 @@ export const MAX_SOUND_SECONDS = 120;
 export const PLAY_SOUND_ACTION = 'io.spear.play_sound';
 export const STOP_SOUNDS_ACTION = 'io.spear.stop_sounds';
 
-async function apiFetch(mx: MatrixClient, path: string, init: RequestInit = {}): Promise<Response> {
+export async function apiFetch(
+  mx: ClientContext,
+  path: string,
+  init: RequestInit = {}
+): Promise<Response> {
   const headers = new Headers(init.headers);
-  headers.set('Authorization', `Bearer ${mx.getAccessToken() ?? ''}`);
+  headers.set('Authorization', `Bearer ${mx.session.accessToken}`);
   const res = await fetch(`/api${path}`, { ...init, headers });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -56,18 +60,44 @@ async function apiFetch(mx: MatrixClient, path: string, init: RequestInit = {}):
   return res;
 }
 
-export async function listSounds(mx: MatrixClient): Promise<SoundList> {
-  return (await apiFetch(mx, '/sounds')).json();
+// The last list is kept for the session, so the Soundboard doesn't start empty on every visit.
+let savedSoundList: { mx: ClientContext; list: SoundList } | undefined;
+let listSoundsRequests = 0;
+
+export function savedSounds(mx: ClientContext): SoundList | undefined {
+  return savedSoundList?.mx === mx ? savedSoundList.list : undefined;
 }
 
-// Clips are small and played repeatedly, so keep the bytes we've already downloaded.
-const soundCache = new Map<string, ArrayBuffer>();
+export async function listSounds(mx: ClientContext): Promise<SoundList> {
+  listSoundsRequests += 1;
+  const request = listSoundsRequests;
+  const list: SoundList = await (await apiFetch(mx, '/sounds')).json();
+  // An older, slower answer could bring back a sound that was just deleted.
+  if (request === listSoundsRequests) savedSoundList = { mx, list };
+  return list;
+}
 
-export async function getSoundBytes(mx: MatrixClient, id: string): Promise<ArrayBuffer> {
+// Cache recently played clips without retaining the whole soundboard in RAM.
+const SOUND_CACHE_BYTES = 16 * 1024 * 1024;
+const soundCache = new Map<string, ArrayBuffer>();
+let cachedSoundBytes = 0;
+
+export async function getSoundBytes(mx: ClientContext, id: string): Promise<ArrayBuffer> {
   const cached = soundCache.get(id);
-  if (cached) return cached;
+  if (cached) {
+    soundCache.delete(id);
+    soundCache.set(id, cached);
+    return cached;
+  }
   const buf = await (await apiFetch(mx, `/sounds/${encodeURIComponent(id)}`)).arrayBuffer();
+  if (buf.byteLength > SOUND_CACHE_BYTES || soundCache.has(id)) return buf;
+  for (const [oldId, oldClip] of soundCache) {
+    if (cachedSoundBytes + buf.byteLength <= SOUND_CACHE_BYTES) break;
+    soundCache.delete(oldId);
+    cachedSoundBytes -= oldClip.byteLength;
+  }
   soundCache.set(id, buf);
+  cachedSoundBytes += buf.byteLength;
   return buf;
 }
 
@@ -83,7 +113,7 @@ export async function measureAudio(file: Blob): Promise<number> {
 }
 
 export async function uploadSound(
-  mx: MatrixClient,
+  mx: ClientContext,
   file: File,
   name: string,
   emoji: string
@@ -100,7 +130,7 @@ export async function uploadSound(
   return res.json();
 }
 
-export async function deleteSound(mx: MatrixClient, id: string): Promise<void> {
+export async function deleteSound(mx: ClientContext, id: string): Promise<void> {
   await apiFetch(mx, `/sounds/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
@@ -116,7 +146,7 @@ function toBase64(buf: ArrayBuffer): string {
 
 /** Plays a sound into the current call (handled by our Element Call fork). */
 export async function playSoundInCall(
-  mx: MatrixClient,
+  mx: ClientContext,
   callEmbed: CallEmbed,
   sound: Sound
 ): Promise<void> {
@@ -194,13 +224,13 @@ export type SecurityReport = {
   };
 };
 
-export async function getSecurityReport(mx: MatrixClient, hours: number): Promise<SecurityReport> {
+export async function getSecurityReport(mx: ClientContext, hours: number): Promise<SecurityReport> {
   return (await apiFetch(mx, `/security/report?hours=${hours}`)).json();
 }
 
 /** Whether you're an Spear admin (SPEAR_ADMINS), asked once per session. */
 let adminCheck: Promise<boolean> | undefined;
-export function isSpearAdmin(mx: MatrixClient): Promise<boolean> {
+export function isSpearAdmin(mx: ClientContext): Promise<boolean> {
   adminCheck ??= listSounds(mx)
     .then((l) => l.admin)
     .catch(() => {
@@ -211,7 +241,7 @@ export function isSpearAdmin(mx: MatrixClient): Promise<boolean> {
 }
 
 /** Empty query = trending. */
-export async function searchGifs(mx: MatrixClient, q: string, page = 1): Promise<GifPage> {
+export async function searchGifs(mx: ClientContext, q: string, page = 1): Promise<GifPage> {
   const params = new URLSearchParams({ q, page: String(page) });
   return (await apiFetch(mx, `/gifs/search?${params}`)).json();
 }
@@ -274,19 +304,19 @@ const jsonInit = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-export async function getBots(mx: MatrixClient): Promise<BotsOverview> {
+export async function getBots(mx: ClientContext): Promise<BotsOverview> {
   return (await apiFetch(mx, '/bots')).json();
 }
 
 export async function createTracker(
-  mx: MatrixClient,
+  mx: ClientContext,
   req: { kind: string; name: string; visibility: BotVisibility; config: Record<string, string> }
 ): Promise<Tracker> {
   return (await apiFetch(mx, '/bots/trackers', jsonInit('POST', req))).json();
 }
 
 export async function updateTracker(
-  mx: MatrixClient,
+  mx: ClientContext,
   id: string,
   change: { name?: string; visibility?: BotVisibility; paused?: boolean }
 ): Promise<Tracker> {
@@ -295,12 +325,12 @@ export async function updateTracker(
   ).json();
 }
 
-export async function deleteTracker(mx: MatrixClient, id: string): Promise<void> {
+export async function deleteTracker(mx: ClientContext, id: string): Promise<void> {
   await apiFetch(mx, `/bots/trackers/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 /** Asks the bot to invite you (shared trackers, or your own after leaving). Returns the room id. */
-export async function joinTracker(mx: MatrixClient, id: string): Promise<string> {
+export async function joinTracker(mx: ClientContext, id: string): Promise<string> {
   const res = await (
     await apiFetch(mx, `/bots/trackers/${encodeURIComponent(id)}/join`, { method: 'POST' })
   ).json();

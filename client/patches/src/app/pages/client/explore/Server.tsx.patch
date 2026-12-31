@@ -1,36 +1,29 @@
 diff --git a/src/app/pages/client/explore/Server.tsx b/src/app/pages/client/explore/Server.tsx
-index 48f267c..c874b3b 100644
+index e260835..33926a8 100644
 --- a/src/app/pages/client/explore/Server.tsx
 +++ b/src/app/pages/client/explore/Server.tsx
-@@ -31,7 +31,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
- import FocusTrap from 'focus-trap-react';
- import { useAtomValue } from 'jotai';
- import { useQuery } from '@tanstack/react-query';
--import { MatrixClient, Method, RoomType } from 'matrix-js-sdk';
-+import { IPublicRoomsChunkRoom, MatrixClient, Method, RoomType } from 'matrix-js-sdk';
- import { Page, PageContent, PageContentCenter, PageHeader } from '../../../components/page';
- import { useMatrixClient } from '../../../hooks/useMatrixClient';
- import { RoomTopicViewer } from '../../../components/room-topic-viewer';
-@@ -45,6 +45,7 @@ import { getMxIdServer } from '../../../utils/matrix';
- import { stopPropagation } from '../../../utils/keyboard';
- import { ScreenSize, useScreenSizeContext } from '../../../hooks/useScreenSize';
- import { BackRouteHandler } from '../../../components/BackRouteHandler';
+@@ -59,6 +59,7 @@ import { useClient } from '../../../hooks/useClient';
+ import { rError } from '../../../../client/reader';
+ import { ErrorCode } from '../../../cs-errorcode';
+ import { RoomType } from '../../../../types/matrix/room';
 +import { SpearRoomPreview } from './SpearRoomPreview';
  
  const useServerSearchParams = (searchParams: URLSearchParams): ExploreServerPathSearchParams =>
    useMemo(
-@@ -348,6 +349,10 @@ export function PublicRooms() {
+@@ -368,6 +369,12 @@ export function PublicRooms() {
    const allRooms = useAtomValue(allRoomsAtom);
    const { navigateSpace, navigateRoom } = useRoomNavigate();
    const screenSize = useScreenSizeContext();
 +  // Spear: View on a room you haven't joined opens a preview (Back returns here).
-+  const [preview, setPreview] = useState<IPublicRoomsChunkRoom>();
++  const [preview, setPreview] = useState<PostPublicRoomsOK['chunk'][number]>();
++  // Another server picked in the sidebar: show its list, not the old preview.
++  useEffect(() => setPreview(undefined), [server]);
 +  // Spear: our own server's rooms are just "Public rooms", not the server's domain.
 +  const serverLabel = server === userServer ? 'Public rooms' : server;
  
    const [searchParams] = useSearchParams();
    const serverSearchParams = useServerSearchParams(searchParams);
-@@ -468,6 +473,10 @@ export function PublicRooms() {
+@@ -500,6 +507,10 @@ export function PublicRooms() {
      explore({ instance: instanceId, since: undefined });
    };
  
@@ -41,7 +34,7 @@ index 48f267c..c874b3b 100644
    return (
      <Page>
        <PageHeader balance>
-@@ -481,7 +490,7 @@ export function PublicRooms() {
+@@ -513,7 +524,7 @@ export function PublicRooms() {
                  before={<Icon size="100" src={Icons.ArrowLeft} />}
                  onClick={handleSearchClear}
                >
@@ -50,7 +43,7 @@ index 48f267c..c874b3b 100644
                </Chip>
              </Box>
  
-@@ -509,7 +518,7 @@ export function PublicRooms() {
+@@ -541,7 +552,7 @@ export function PublicRooms() {
              <Box grow="Yes" justifyContent="Center" alignItems="Center" gap="200">
                {screenSize !== ScreenSize.Mobile && <Icon size="400" src={Icons.Server} />}
                <Text size="H3" truncate>
@@ -59,7 +52,7 @@ index 48f267c..c874b3b 100644
                </Text>
              </Box>
              <Box grow="Yes" basis="No" />
-@@ -604,6 +613,7 @@ export function PublicRooms() {
+@@ -636,6 +647,7 @@ export function PublicRooms() {
                                    ? navigateSpace
                                    : navigateRoom
                                }

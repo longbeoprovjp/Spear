@@ -1,31 +1,35 @@
 diff --git a/src/app/features/create-chat/CreateChat.tsx b/src/app/features/create-chat/CreateChat.tsx
-index faa4511..916f01f 100644
+index cde9101..0d91b41 100644
 --- a/src/app/features/create-chat/CreateChat.tsx
 +++ b/src/app/features/create-chat/CreateChat.tsx
-@@ -1,10 +1,10 @@
--import { Box, Button, color, config, Icon, Icons, Input, Spinner, Switch, Text } from 'folds';
+@@ -8,7 +8,7 @@ Please see LICENSE file in root of repository for full details.
+ */
+ 
+ import { Box, Button, color, config, Icon, Icons, Input, Spinner, Switch, Text } from 'folds';
 -import React, { FormEventHandler, useCallback, useState } from 'react';
-+import { Box, Button, color, config, Icon, Icons, Spinner, Switch, Text } from 'folds';
 +import React, { FormEventHandler, useCallback, useRef, useState } from 'react';
- import { ICreateRoomStateEvent, MatrixError, Preset, Visibility } from 'matrix-js-sdk';
  import { useNavigate } from 'react-router-dom';
+ import {
+   MatrixResponseResult,
+@@ -22,7 +22,7 @@ import {
+ } from 'neurone/lib/api/matrix/client/v3/createRoom';
  import { SettingTile } from '../../components/setting-tile';
  import { SequenceCard } from '../../components/sequence-card';
 -import { addRoomIdToMDirect, isUserId } from '../../utils/matrix';
-+import { addRoomIdToMDirect, getDMRoomFor, isUserId } from '../../utils/matrix';
- import { useMatrixClient } from '../../hooks/useMatrixClient';
++import { addRoomIdToMDirect, getUserDirectRooms, isUserId } from '../../utils/matrix';
  import { AsyncStatus, useAsyncCallback } from '../../hooks/useAsyncCallback';
  import { ErrorCode } from '../../cs-errorcode';
-@@ -12,6 +12,8 @@ import { millisecondsToMinutes } from '../../utils/common';
- import { createRoomEncryptionState } from '../../components/create-room';
- import { useAlive } from '../../hooks/useAlive';
+ import { millisecondsToMinutes } from '../../utils/common';
+@@ -31,6 +31,8 @@ import { useAlive } from '../../hooks/useAlive';
  import { getDirectRoomPath } from '../../pages/pathUtils';
+ import { useClient } from '../../hooks/useClient';
+ import { rError } from '../../../client/reader';
 +// Spear: type a name or bare username with suggestions instead of a full @user:server ID.
 +import { UserSearchInput } from '../../components/user-search/UserSearchInput';
  
  type CreateChatProps = {
    defaultUserId?: string;
-@@ -23,6 +25,11 @@ export function CreateChat({ defaultUserId }: CreateChatProps) {
+@@ -42,6 +44,11 @@ export function CreateChat({ defaultUserId }: CreateChatProps) {
  
    const [encryption, setEncryption] = useState(true);
    const [invalidUserId, setInvalidUserId] = useState(false);
@@ -33,11 +37,11 @@ index faa4511..916f01f 100644
 +  const [userId, setUserId] = useState<string | undefined>(
 +    defaultUserId && isUserId(defaultUserId) ? defaultUserId : undefined
 +  );
-+  const notMe = useCallback((id: string) => id !== mx.getUserId(), [mx]);
++  const notMe = useCallback((id: string) => id !== ct.session.userId, [ct]);
  
-   const [createState, create] = useAsyncCallback<string, Error | MatrixError, [string, boolean]>(
-     useCallback(
-@@ -54,19 +61,21 @@ export function CreateChat({ defaultUserId }: CreateChatProps) {
+   const [createState, create] = useAsyncCallback<
+     MatrixResponseResult<string>,
+@@ -86,19 +93,21 @@ export function CreateChat({ defaultUserId }: CreateChatProps) {
      evt.preventDefault();
      setInvalidUserId(false);
  
@@ -47,26 +51,27 @@ index faa4511..916f01f 100644
 -
 -    if (!userIdInput || !userId) return;
 -    if (!isUserId(userId)) {
-+    if (!userId || !isUserId(userId) || userId === mx.getUserId()) {
++    if (!userId || !isUserId(userId) || userId === ct.session.userId) {
        setInvalidUserId(true);
        return;
      }
  
 +    // Already talking to them: open that chat instead of making a second one.
-+    const existing = getDMRoomFor(mx, userId)?.roomId;
++    const existing = getUserDirectRooms(ct, userId)[0];
 +    if (existing) {
 +      navigate(getDirectRoomPath(existing));
 +      return;
 +    }
 +
-     create(userId, encryption).then((roomId) => {
-       if (alive()) {
+     create(userId, encryption).then(([, roomId]) => {
+-      if (alive() && roomId) {
 -        userIdInput.value = '';
++      if (roomId && alive()) {
 +        if (inputRef.current) inputRef.current.value = '';
          navigate(getDirectRoomPath(roomId));
        }
      });
-@@ -75,24 +84,27 @@ export function CreateChat({ defaultUserId }: CreateChatProps) {
+@@ -107,24 +116,27 @@ export function CreateChat({ defaultUserId }: CreateChatProps) {
    return (
      <Box as="form" onSubmit={handleSubmit} grow="Yes" direction="Column" gap="500">
        <Box direction="Column" gap="100">

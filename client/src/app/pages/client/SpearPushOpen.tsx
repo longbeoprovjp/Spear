@@ -1,16 +1,17 @@
+import { joined } from '../../plugins/spear/matrix';
 // Spear: opens the room a push notification was about. The service worker either messages an open
 // Spear window ({type: 'spear.openRoom'}) or opens a new one at /?spear_room=<room id>.
 import { useEffect } from 'react';
 import { useRoomNavigate } from '../../hooks/useRoomNavigate';
-import { useMatrixClient } from '../../hooks/useMatrixClient';
+import { useClient } from '../../hooks/useClient';
 
 export function SpearPushOpen() {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const { navigateRoom } = useRoomNavigate();
 
   useEffect(() => {
     const open = (roomId: unknown) => {
-      if (typeof roomId === 'string' && roomId.startsWith('!') && mx.getRoom(roomId)) navigateRoom(roomId);
+      if (typeof roomId === 'string' && roomId.startsWith('!') && joined(mx, roomId)) navigateRoom(roomId);
     };
 
     const params = new URLSearchParams(window.location.search);
@@ -23,7 +24,7 @@ export function SpearPushOpen() {
       let tries = 0;
       const t = window.setInterval(() => {
         tries += 1;
-        if (mx.getRoom(fromUrl) || tries > 20) {
+        if (joined(mx, fromUrl) || tries > 20) {
           window.clearInterval(t);
           open(fromUrl);
         }

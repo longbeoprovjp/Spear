@@ -1,3 +1,4 @@
+import { ObjectReader } from 'neurone/lib/utils';
 // Spear: in-app message popups. A small card in the corner chosen in Settings -> Notifications
 // (per device) when a message arrives in a chat you're not looking at. Click it to jump to the
 // message. Triggered from MessageNotifications (ClientNonUIFeatures.tsx), so it follows the same
@@ -5,13 +6,16 @@
 import React, { useEffect, useRef } from 'react';
 import { atom, useAtom } from 'jotai';
 import { Avatar, Box, color, config, Icon, IconButton, Icons, Text } from 'folds';
-import { MatrixClient, MatrixEvent, MsgType, Room } from 'matrix-js-sdk';
+import { ClientContext } from '../../../client/context';
+import { MessageEventWithoutRoomId } from 'neurone/lib/api/types';
+import { getJoinRoomMemberId } from '../../../client/storage/collections';
+import { MsgType } from '../../../types/matrix/common';
+import { mxcToHttp } from '../../../client/mxcToHttp';
 import { useSetting } from '../../state/hooks/settings';
-import { settingsAtom, SpearPopupPosition } from '../../state/settings';
+import { SpearPopupPosition } from '../../state/settings';
 import { useRoomNavigate } from '../../hooks/useRoomNavigate';
 import { UserAvatar } from '../../components/user-avatar';
-import { getMxIdLocalPart, mxcUrlToHttp } from '../../utils/matrix';
-import { getMemberDisplayName } from '../../utils/room';
+import { getMxIdLocalPart } from '../../utils/matrix';
 import { nameInitials } from '../../utils/common';
 
 export type SpearPopup = {
@@ -33,23 +37,24 @@ export const spearPopupsAtom = atom<SpearPopup[]>([]);
 
 /** What the popup says about a message. Waits for decryption in encrypted chats. */
 export async function buildPopup(
-  mx: MatrixClient,
-  room: Room,
-  mEvent: MatrixEvent,
+  ct: ClientContext,
+  roomId: string,
+  event: MessageEventWithoutRoomId,
   showText: boolean,
   useAuthentication: boolean
 ): Promise<SpearPopup | undefined> {
-  const senderId = mEvent.getSender();
-  const eventId = mEvent.getId();
-  if (!senderId || !eventId) return undefined;
-  await mx.decryptEventIfNeeded(mEvent).catch(() => undefined);
-  if (mEvent.getType() !== 'm.room.message' && mEvent.getType() !== 'm.sticker') return undefined;
-
-  const senderName = getMemberDisplayName(room, senderId) ?? getMxIdLocalPart(senderId) ?? senderId;
-  const c = mEvent.getContent();
+  const mEvent = await ct.decryption.tryDecryptEvent(roomId, event);
+  const { sender: senderId, event_id: eventId } = mEvent;
+  if (!['m.room.message', 'm.sticker', 'm.room.encrypted'].includes(mEvent.type)) return undefined;
+  // The bot's answers: no popup and no sound.
+  if ((mEvent.content as Record<string, unknown>)['io.spear.silent'] === true) return undefined;
+  const member = await ct.storage.joinRoomMember.read.get(getJoinRoomMemberId(roomId, senderId));
+  const name = ObjectReader.string(member?.event.content, 'displayname');
+  const senderName = typeof name === 'string' ? name : getMxIdLocalPart(senderId) ?? senderId;
+  const c = mEvent.content as { msgtype?: string; body?: string; info?: { mimetype?: string } };
   let text = 'sent a message';
-  if (mEvent.getType() === 'm.sticker') text = 'sent a sticker';
-  else if (mEvent.isDecryptionFailure()) text = 'sent an encrypted message';
+  if (mEvent.type === 'm.sticker') text = 'sent a sticker';
+  else if (mEvent.type === 'm.room.encrypted') text = 'sent an encrypted message';
   else if (c.msgtype === MsgType.Image) text = c.info?.mimetype === 'image/gif' ? 'sent a GIF' : 'sent a picture';
   else if (c.msgtype === MsgType.Video) text = 'sent a video';
   else if (c.msgtype === MsgType.Audio) text = 'sent a voice message';
@@ -64,15 +69,15 @@ export async function buildPopup(
     text = own.length > PREVIEW_CHARS ? `${own.slice(0, PREVIEW_CHARS)}…` : own || 'sent a message';
   }
 
-  const avatarMxc = room.getMember(senderId)?.getMxcAvatarUrl();
+  const avatarMxc = ObjectReader.string(member?.event.content, 'avatar_url');
   return {
-    id: `${room.roomId}|${eventId}`,
-    roomId: room.roomId,
+    id: `${roomId}|${eventId}`,
+    roomId: roomId,
     eventId,
-    title: room.name || 'New message',
+    title: ct.roomToName.read.get(roomId) || 'New message',
     senderId,
     senderName,
-    avatarUrl: avatarMxc ? mxcUrlToHttp(mx, avatarMxc, useAuthentication, 96, 96, 'crop') ?? undefined : undefined,
+    avatarUrl: typeof avatarMxc === 'string' ? mxcToHttp(ct.session.baseUrl, avatarMxc, useAuthentication).thumbnail({width: 96, height: 96, method: 'crop'}) : undefined,
     text,
   };
 }
@@ -154,7 +159,7 @@ function PopupCard({ popup, onClose, onOpen }: { popup: SpearPopup; onClose: () 
 
 export function SpearPopups() {
   const [popups, setPopups] = useAtom(spearPopupsAtom);
-  const [position] = useSetting(settingsAtom, 'spearPopupPosition');
+  const [position] = useSetting('spearPopupPosition');
   const { navigateRoom } = useRoomNavigate();
 
   if (position === 'off' || popups.length === 0) return null;

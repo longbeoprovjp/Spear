@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Add a game server to the Games page from a ready-made template, or remove one.
+# Add a game server to the Games page from a template you wrote, or remove one.
 #
-#   server/add-game.sh                 list the templates in server/game-templates/
-#   server/add-game.sh valheim         add Valheim: asks for its settings, then restarts spear-api
-#   server/add-game.sh --remove valheim
-#                                      take Valheim off the Games page (its world is kept)
+#   cp server/game-templates/example.json server/game-templates/mygame.json
+#                                      then fill it in: the Docker image, ports, how to join
+#   server/add-game.sh                 list your templates in server/game-templates/
+#   server/add-game.sh mygame          add it: asks for its settings, then restarts spear-api
+#   server/add-game.sh --remove mygame take it off the Games page (its world is kept)
 #
 # What adding does:
 #   1. Asks for the settings the template needs (a join password, accepting a licence) and saves
@@ -12,8 +13,7 @@
 #   2. Adds the game to server/games.json, the only list of games spear-api will ever run.
 #   3. Restarts spear-api so the game shows up, and tells you which ports to forward.
 #
-# Your own game: copy a template, change it, and run this script with its name. See
-# documentation/games.md for every field. Needs python3 (for the JSON) and Docker Compose.
+# See documentation/games.md for every field. Needs python3 (for the JSON) and Docker Compose.
 
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -25,11 +25,14 @@ ENVFILE=games.env
 command -v python3 >/dev/null || { echo "This script needs python3." >&2; exit 1; }
 
 list_templates() {
-  echo "Templates (server/$TEMPLATES/):"
+  echo "Your templates (server/$TEMPLATES/):"
+  local found=0
   for f in "$TEMPLATES"/*.json; do
-    [ -e "$f" ] || continue
+    [ -e "$f" ] && [ "$f" != "$TEMPLATES/example.json" ] || continue
+    found=1
     python3 -c 'import json,sys; g=json.load(open(sys.argv[1])); print("  %-12s %s" % (g["id"], g["name"]))' "$f"
   done
+  if [ $found = 0 ]; then echo "  none yet: copy example.json to <id>.json there and fill it in"; fi
   echo
   echo "Add one with: server/add-game.sh <id>"
 }
@@ -87,11 +90,16 @@ PY
 
 add_game() {
   local id=$1 tpl="$TEMPLATES/$1.json"
+  [ "$id" != example ] || { echo "example.json is a pattern: copy it to $TEMPLATES/<id>.json and fill it in." >&2; exit 1; }
   [ -f "$tpl" ] || { echo "No template named '$id'." >&2; echo >&2; list_templates >&2; exit 1; }
   if python3 -c 'import json,sys; sys.exit(0 if any(g.get("id")==sys.argv[2] for g in json.load(open(sys.argv[1]))["games"]) else 1)' "$GAMES" "$id"; then
     echo "$id is already on the Games page. To start over: server/add-game.sh --remove $id" >&2
     exit 1
   fi
+
+  # The id names the container, the volume and the picture, so it has to match the file.
+  python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("id")==sys.argv[2] else 1)' "$tpl" "$id" ||
+    { echo "The \"id\" in server/$tpl must be \"$id\", like its file name." >&2; exit 1; }
 
   local name
   name=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$tpl")
@@ -166,7 +174,7 @@ PY
 }
 
 case ${1:-} in
-  "" | -h | --help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; echo; list_templates ;;
+  "" | -h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; echo; list_templates ;;
   --list) list_templates ;;
   --remove) [ -n "${2:-}" ] || { echo "Usage: server/add-game.sh --remove <id>" >&2; exit 2; }; remove_game "$2" ;;
   -*) echo "Unknown option $1 (try --help)" >&2; exit 2 ;;

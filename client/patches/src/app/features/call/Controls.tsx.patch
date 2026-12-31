@@ -1,0 +1,49 @@
+diff --git a/src/app/features/call/Controls.tsx b/src/app/features/call/Controls.tsx
+index c238b5d..91101f6 100644
+--- a/src/app/features/call/Controls.tsx
++++ b/src/app/features/call/Controls.tsx
+@@ -48,6 +48,8 @@ export function MicrophoneButton({ enabled, onToggle }: MicrophoneButtonProps) {
+           onClick={toggleMic}
+           outlined
+           disabled={loading}
++          aria-label="Microphone"
++          aria-pressed={enabled}
+         >
+           <Icon size="400" src={enabled ? Icons.Mic : Icons.MicMute} filled={!enabled} />
+         </IconButton>
+@@ -80,6 +82,8 @@ export function SoundButton({ enabled, onToggle }: SoundButtonProps) {
+           size="400"
+           onClick={() => onToggle()}
+           outlined
++          aria-label="Sound"
++          aria-pressed={enabled}
+         >
+           <Icon
+             size="400"
+@@ -120,6 +124,8 @@ export function VideoButton({ enabled, onToggle }: VideoButtonProps) {
+           onClick={toggleVideo}
+           outlined
+           disabled={loading}
++          aria-label="Camera"
++          aria-pressed={enabled}
+         >
+           <Icon
+             size="400"
+@@ -156,6 +162,8 @@ export function ScreenShareButton({ enabled, onToggle }: ScreenShareButtonProps)
+           size="400"
+           onClick={() => onToggle()}
+           outlined
++          aria-label="Screen share"
++          aria-pressed={enabled}
+         >
+           <Icon size="400" src={Icons.ScreenShare} filled={enabled} />
+         </IconButton>
+@@ -186,6 +194,8 @@ export function ChatButton() {
+           size="400"
+           onClick={() => setChat(!chat)}
+           outlined
++          aria-label="Chat"
++          aria-pressed={chat}
+         >
+           <Icon size="400" src={Icons.Message} filled={chat} />
+         </IconButton>

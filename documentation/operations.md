@@ -27,7 +27,8 @@ docker compose up -d
 ## Backups
 
 [`backup.sh`](../server/backup.sh) stops continuwuity for a few seconds, archives the database, soundboard clips,
-bot trackers and `.env` into `~/spear-backups`, keeps the newest `KEEP` of each, then runs
+bot trackers, `.env` and the game worlds into `~/spear-backups`, keeps the newest `KEEP` of each (`KEEP_GAMES`,
+2, for the worlds), then runs
 [`offsite-backup.sh`](../server/offsite-backup.sh), which encrypts new archives with age and uploads them with rsync.
 
 ```cron
@@ -35,8 +36,11 @@ bot trackers and `.env` into `~/spear-backups`, keeps the newest `KEEP` of each,
 ```
 
 - Every run is noted in `~/spear-backups/backup.log`, also when you run `./backup.sh` by hand (it copies its
-  output there unless cron already does), and a run that stops partway ends with a `backup FAILED` line.
-  Monitoring can read that log.
+  output there unless cron already does). A run that stops partway or encounters a game backup
+  error exits nonzero and ends with a `backup FAILED` line. A game error still allows the remaining worlds
+  and any scheduled offsite copy to run.
+- `./backup.sh games` saves only the game worlds, without stopping the chat server (e.g. before a game update).
+  A running game may write while it is copied: stop it first to be sure.
 - Use a dedicated SSH key restricted on the receiving machine to write-only uploads (`rrsync -wo` in its
   `authorized_keys`), so a compromised server can't read or delete old backups. Prune old files on the receiver.
 - Keep the age **private** key off the server, and keep a second copy of it somewhere safe. Without it the
@@ -99,11 +103,11 @@ header. Treat the bot token (and the ntfy topic name) like a password.
 
 ## Game servers
 
-Members start and stop games on the **Games** page; none are set up at first. Add one from a template with
-`server/add-game.sh <name>` (Minecraft, Valheim and Terraria are included), or write your own: see
-[Adding a game](games.md). Each runs as a container named `spear-game-<id>` with its world in a Docker volume of
-the same name. spear-api only ever runs what [`games.json`](../server/games.json) lists. Game ports must be
-forwarded (relay argument or router) to be reachable from outside.
+Members start and stop games on the **Games** page; none are set up at first. Describe a game in
+`server/game-templates/` and add it with `server/add-game.sh <id>`: see [Adding a game](games.md). Each runs as a
+container named `spear-game-<id>` with its world in a Docker volume of the same name. spear-api only ever runs what
+[`games.json`](../server/games.json) lists. Game ports must be forwarded (relay argument or router) to be reachable
+from outside.
 
 ## Bots
 

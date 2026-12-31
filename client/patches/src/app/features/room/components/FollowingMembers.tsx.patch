@@ -1,0 +1,41 @@
+diff --git a/src/app/features/room/components/FollowingMembers.tsx b/src/app/features/room/components/FollowingMembers.tsx
+index 21cdc62..1b3db8d 100644
+--- a/src/app/features/room/components/FollowingMembers.tsx
++++ b/src/app/features/room/components/FollowingMembers.tsx
+@@ -1,3 +1,4 @@
++import { ObjectReader } from 'neurone/lib/utils';
+ /*
+ Cinny Project
+ Copyright 2021-present Ajay Bura
+@@ -23,6 +24,8 @@ import FocusTrap from 'focus-trap-react';
+ import * as css from './styles.css';
+ import { EventReaders } from '../../../components/event-readers';
+ import { stopPropagation } from '../../../utils/keyboard';
++import { useRoom } from '../../../hooks/useRoom';
++import { useObservableValue } from '../../../hooks/useObservableValue';
+ import { useClient } from '../../../hooks/useClient';
+ import { useRoomMembersAPI } from '../../../hooks/useRoomMembers';
+ import { useEventReciepts } from '../../../hooks/useEventReceipts';
+@@ -41,6 +44,8 @@ export function FollowingMembers({
+   threadId?: string;
+ }) {
+   const ct = useClient();
++  const roomId = useRoom();
++  const markers = useObservableValue(ct.state.join.botMarkers);
+   const [open, setOpen] = useState(false);
+   const membersAPI = useRoomMembersAPI();
+ 
+@@ -50,9 +55,11 @@ export function FollowingMembers({
+     () =>
+       receipts
+         ?.map((receipt) => receipt.userId)
+-        .filter((readerId) => readerId !== ct.session.userId)
++        .filter((readerId) => readerId !== ct.session.userId && !markers.some((item) =>
++          item.roomId === roomId && item.event.state_key === 'bot:' + readerId && ObjectReader.boolean(item.event.content, 'enabled') === true
++        ))
+         .map((readerId) => membersAPI.getName(readerId)) ?? [],
+-    [ct, receipts, membersAPI]
++    [ct, receipts, membersAPI, markers, roomId]
+   );
+ 
+   return (

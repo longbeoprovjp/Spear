@@ -1,0 +1,34 @@
+diff --git a/sdk/src/media-backend/livekit/ConnectionFactory.ts b/sdk/src/media-backend/livekit/ConnectionFactory.ts
+index ae78382..20005db 100644
+--- a/sdk/src/media-backend/livekit/ConnectionFactory.ts
++++ b/sdk/src/media-backend/livekit/ConnectionFactory.ts
+@@ -32,6 +32,7 @@ import {
+ } from "./auth";
+ import { Connection, type ConnectionOpts } from "./Connection";
+ import { buildLiveKitOptions } from "./livekitOptions";
++import { spear } from "./spear";
+ import {
+   audioCaptureOptions,
+   type PublishRequestFor,
+@@ -133,15 +134,18 @@ export class LivekitConnectionFactory implements ConnectionFactory {
+         client: this.client,
+         onCsApiMissing: this.onCsApiMissing,
+         scope,
+-        livekitRoomFactory: () =>
+-          new LivekitRoom(
++        livekitRoomFactory: () => {
++          const room = new LivekitRoom(
+             roomOptions(
+               this.publish,
+               this.audioOutputDeviceId$.value,
+               this.keyProvider,
+               this.mediaQuality,
+             ),
+-          ),
++          );
++          spear?.newRoom(room);
++          return room;
++        },
+         ownMembershipIdentity,
+       },
+       logger,

@@ -1,8 +1,8 @@
 diff --git a/src/app/pages/pathUtils.ts b/src/app/pages/pathUtils.ts
-index 817d21d..8a0ea47 100644
+index 17f28d3..b06228a 100644
 --- a/src/app/pages/pathUtils.ts
 +++ b/src/app/pages/pathUtils.ts
-@@ -1,6 +1,11 @@
+@@ -10,6 +10,11 @@ Please see LICENSE file in root of repository for full details.
  import { generatePath, Path } from 'react-router-dom';
  import {
    DIRECT_CREATE_PATH,
@@ -14,7 +14,7 @@ index 817d21d..8a0ea47 100644
    DIRECT_PATH,
    DIRECT_ROOM_PATH,
    EXPLORE_FEATURED_PATH,
-@@ -154,6 +159,14 @@ export const getExploreServerPath = (server: string): string => {
+@@ -163,6 +168,14 @@ export const getExploreServerPath = (server: string): string => {
  };
  
  export const getCreatePath = (): string => CREATE_PATH;

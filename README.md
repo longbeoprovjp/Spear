@@ -35,7 +35,7 @@ self-hosting, networking and Rust on.
 | **Gallery** | **Soundboard** |
 | ![Gallery page: every picture shared in the channels, with filters](assets/screenshots/gallery.jpg) | ![Soundboard page with four clips](assets/screenshots/soundboard.jpg) |
 | **Games** | **Bots** |
-| ![Games page: games to play together in the browser, and Minecraft, Terraria and Valheim servers with Start buttons](assets/screenshots/games.jpg) | ![Bots page: add a web page watcher, and a bot someone shared](assets/screenshots/bots.jpg) |
+| ![Games page: games to play together in the browser, and game servers the host adds](assets/screenshots/games.jpg) | ![Bots page: add a web page watcher, and a bot someone shared](assets/screenshots/bots.jpg) |
 | **Quick tour** | **Phone** |
 | ![The quick tour new members are offered, here explaining spaces](assets/screenshots/tour.jpg) | <img src="assets/screenshots/phone.jpg" alt="The same channel on a phone" width="260"> |
 
@@ -72,7 +72,7 @@ flowchart LR
         J["lk-jwt-service<br/>call tokens"]
         L["LiveKit<br/>call media (SFU)"]
         A["spear-api (Rust)<br/>games, soundboard, GIFs,<br/>link safety, bots"]
-        G["Game servers<br/>Minecraft, Terraria, Valheim"]
+        G["Game servers<br/>the host adds"]
     end
     B -- "HTTPS 443, call media<br/>7881/tcp + 7882/udp" --> R
     R -- "encrypted tunnel<br/>(home dials out)" --> C
@@ -82,8 +82,8 @@ flowchart LR
     C --> J
     C --> L
     C --> A
-    J -. "checks the user is real" .-> M
     A -- "start / stop" --> G
+    J -. "checks the user is real" .-> M
 ```
 
 - **Behind a NAT, no open ports at home.** Most apartments block incoming connections, so the home server dials
@@ -147,9 +147,9 @@ decisions, the system design and the testing:
 | [Setting up a server](documentation/setup.md) | Install a new server and make it reachable (port forwarding or a relay VM) |
 | [Configuration reference](documentation/configuration.md) | Every `server/.env` setting and what uses it |
 | [Running it day to day](documentation/operations.md) | Deploys, invite codes, backups, moving machines, push, monitoring, games, bots |
-| [Adding a game](documentation/games.md) | Offer game servers on the Games page: templates, `add-game.sh`, your own games |
 | [Security model](documentation/security.md) | What is encrypted, rate limits, the relay firewall, link safety, bots |
 | [Troubleshooting](documentation/troubleshooting.md) | Known problems and their fixes |
+| [Adding a game](documentation/games.md) | Offer your own game servers on the Games page with `add-game.sh` |
 | [Developing](documentation/development.md) | Building, type checks, tests and code style |
 
 ## Quick links
@@ -168,7 +168,7 @@ decisions, the system design and the testing:
 - [`client/`](client/) is a fork of [Cinny](https://github.com/cinnyapp/cinny), AGPL-3.0
   ([LICENSE](https://github.com/cinnyapp/cinny/blob/v4.12.8/LICENSE)).
 - [`element-call/`](element-call/) is a fork of [Element Call](https://github.com/element-hq/element-call),
-  AGPL-3.0 ([LICENSE-AGPL-3.0](https://github.com/element-hq/element-call/blob/v0.20.1/LICENSE-AGPL-3.0)).
+  AGPL-3.0 ([LICENSE-AGPL-3.0](https://github.com/element-hq/element-call/blob/v0.30.2/LICENSE-AGPL-3.0)).
 - Server components: [continuwuity](https://continuwuity.org) (Apache-2.0),
   [LiveKit server](https://github.com/livekit/livekit) (Apache-2.0),
   [lk-jwt-service](https://github.com/element-hq/lk-jwt-service), [Caddy](https://caddyserver.com) (Apache-2.0)

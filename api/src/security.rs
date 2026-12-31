@@ -31,17 +31,71 @@ const SAMPLE_PATHS: usize = 6;
 /// Paths and file types that only scanners and exploit kits ask for. Nothing in Spear lives
 /// under these.
 const PROBE_PARTS: &[&str] = &[
-    "wp-", "wordpress", "/.env", "/.git", "/.svn", "/.hg", "phpmyadmin", "/pma", "/cgi-bin", "/actuator",
-    "/.aws", "/.ssh", "/.docker", "/vendor/phpunit", "/boaform", "/hnap1", "/server-status", "/solr", "/druid",
-    "/owa/", "/ecp/", "/autodiscover", "/manager/html", "/console", "/telescope", "/_ignition", "/.ds_store",
-    "xmlrpc", "/shell", "/goform", "/geoserver", "/.vscode", "/.idea", "/admin", "/administrator", "/struts",
-    "/jenkins", "/remote/login", "/sslvpn", "/dana-na", "/global-protect", "/+cscoe+", "/mifs", "/v2/_catalog",
-    "/containers/json", "/api/v1/pods", "/hudson", "/setup.cgi", "/cpanel", "/webmail", "/backup", "/phpinfo",
-    "/config.php", "/info.php", "/.well-known/acme-challenge/../", "/aaa9", "/sdk", "/evox", "/nmap", "/portal",
+    "wp-",
+    "wordpress",
+    "/.env",
+    "/.git",
+    "/.svn",
+    "/.hg",
+    "phpmyadmin",
+    "/pma",
+    "/cgi-bin",
+    "/actuator",
+    "/.aws",
+    "/.ssh",
+    "/.docker",
+    "/vendor/phpunit",
+    "/boaform",
+    "/hnap1",
+    "/server-status",
+    "/solr",
+    "/druid",
+    "/owa/",
+    "/ecp/",
+    "/autodiscover",
+    "/manager/html",
+    "/console",
+    "/telescope",
+    "/_ignition",
+    "/.ds_store",
+    "xmlrpc",
+    "/shell",
+    "/goform",
+    "/geoserver",
+    "/.vscode",
+    "/.idea",
+    "/admin",
+    "/administrator",
+    "/struts",
+    "/jenkins",
+    "/remote/login",
+    "/sslvpn",
+    "/dana-na",
+    "/global-protect",
+    "/+cscoe+",
+    "/mifs",
+    "/v2/_catalog",
+    "/containers/json",
+    "/api/v1/pods",
+    "/hudson",
+    "/setup.cgi",
+    "/cpanel",
+    "/webmail",
+    "/backup",
+    "/phpinfo",
+    "/config.php",
+    "/info.php",
+    "/.well-known/acme-challenge/../",
+    "/aaa9",
+    "/sdk",
+    "/evox",
+    "/nmap",
+    "/portal",
 ];
 const PROBE_ENDINGS: &[&str] = &[
-    ".php", ".asp", ".aspx", ".jsp", ".cgi", ".pl", ".sql", ".bak", ".old", ".swp", ".zip", ".tar", ".gz", ".tgz",
-    ".rar", ".7z", ".ini", ".conf", ".cfg", ".yml", ".yaml", ".env", ".log", ".sh", ".do", ".action", ".xml",
+    ".php", ".asp", ".aspx", ".jsp", ".cgi", ".pl", ".sql", ".bak", ".old", ".swp", ".zip", ".tar",
+    ".gz", ".tgz", ".rar", ".7z", ".ini", ".conf", ".cfg", ".yml", ".yaml", ".env", ".log", ".sh",
+    ".do", ".action", ".xml",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -76,7 +130,10 @@ pub fn classify(method: &str, uri: &str, status: u16) -> Option<Kind> {
         }
         return Some(Kind::Federation);
     }
-    let odd_method = !matches!(method, "GET" | "HEAD" | "POST" | "PUT" | "DELETE" | "OPTIONS" | "PATCH");
+    let odd_method = !matches!(
+        method,
+        "GET" | "HEAD" | "POST" | "PUT" | "DELETE" | "OPTIONS" | "PATCH"
+    );
     let traversal = uri.contains("../") || uri.to_lowercase().contains("%2e%2e");
     if odd_method
         || traversal
@@ -141,7 +198,10 @@ pub async fn report(
         return Err(err(StatusCode::FORBIDDEN, "admins only"));
     }
     let hours = p.hours.clamp(1, 24 * 30);
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
     let since = now - (hours * 3600) as f64;
     let dir = env::var("SPEAR_ACCESS_LOG_DIR").unwrap_or_else(|_| "/var/log/caddy".into());
     let files = log_files(&dir);
@@ -157,7 +217,9 @@ pub async fn report(
         for f in files {
             let Ok(file) = File::open(&f) else { continue };
             for line in BufReader::new(file).lines().map_while(Result::ok) {
-                let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+                let Ok(v) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
                 let ts = v["ts"].as_f64().unwrap_or(0.0);
                 if ts > 0.0 && ts < oldest {
                     oldest = ts;
@@ -169,23 +231,34 @@ pub async fn report(
                 let method = str_at(&v, &["request", "method"]);
                 let uri = str_at(&v, &["request", "uri"]);
                 let status = v["status"].as_u64().unwrap_or(0) as u16;
-                let Some(kind) = classify(method, uri, status) else { continue };
+                let Some(kind) = classify(method, uri, status) else {
+                    continue;
+                };
                 let ip = match str_at(&v, &["request", "client_ip"]) {
                     "" => str_at(&v, &["request", "remote_ip"]),
                     ip => ip,
                 }
                 .to_string();
-                let ua = v["request"]["headers"]["User-Agent"][0].as_str().unwrap_or("").to_string();
+                let ua = v["request"]["headers"]["User-Agent"][0]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
                 let path: String = uri.chars().take(160).collect();
 
                 *totals.entry(kind).or_default() += 1;
                 if matches!(kind, Kind::Probe | Kind::Federation) {
-                    *paths.entry(path.split('?').next().unwrap_or(&path).to_string()).or_default() += 1;
+                    *paths
+                        .entry(path.split('?').next().unwrap_or(&path).to_string())
+                        .or_default() += 1;
                 }
                 let day = (ts as i64 / 86400).to_string();
                 *days.entry(day).or_default().entry(kind).or_default() += 1;
 
-                let r = ips.entry(ip.clone()).or_insert_with(|| IpReport { ip, first: ts, ..Default::default() });
+                let r = ips.entry(ip.clone()).or_insert_with(|| IpReport {
+                    ip,
+                    first: ts,
+                    ..Default::default()
+                });
                 r.total += 1;
                 *r.kinds.entry(kind).or_default() += 1;
                 r.first = r.first.min(ts);
@@ -210,8 +283,10 @@ pub async fn report(
     let mut paths: Vec<(String, u64)> = paths.into_iter().collect();
     paths.sort_by_key(|a| std::cmp::Reverse(a.1));
     paths.truncate(MAX_PATHS);
-    let mut days: Vec<(i64, HashMap<Kind, u64>)> =
-        days.into_iter().map(|(d, k)| (d.parse::<i64>().unwrap_or(0) * 86400, k)).collect();
+    let mut days: Vec<(i64, HashMap<Kind, u64>)> = days
+        .into_iter()
+        .map(|(d, k)| (d.parse::<i64>().unwrap_or(0) * 86400, k))
+        .collect();
     days.sort_by_key(|d| d.0);
 
     let (locked, tried) = app.login.snapshot().await;
@@ -239,16 +314,56 @@ mod tests {
     fn classifies() {
         assert_eq!(classify("GET", "/wp-login.php", 200), Some(Kind::Probe));
         assert_eq!(classify("GET", "/.env", 200), Some(Kind::Probe));
-        assert_eq!(classify("GET", "/cgi-bin/../../etc/passwd", 400), Some(Kind::Probe));
+        assert_eq!(
+            classify("GET", "/cgi-bin/../../etc/passwd", 400),
+            Some(Kind::Probe)
+        );
         assert_eq!(classify("PROPFIND", "/", 405), Some(Kind::Probe));
-        assert_eq!(classify("POST", "/_matrix/client/v3/login", 403), Some(Kind::LoginFailed));
-        assert_eq!(classify("POST", "/_matrix/client/v3/login", 429), Some(Kind::LoginBlocked));
+        assert_eq!(
+            classify("POST", "/_matrix/client/v3/login", 403),
+            Some(Kind::LoginFailed)
+        );
+        assert_eq!(
+            classify("POST", "/_matrix/client/v3/login", 429),
+            Some(Kind::LoginBlocked)
+        );
         assert_eq!(classify("POST", "/_matrix/client/v3/login", 200), None);
-        assert_eq!(classify("GET", "/_matrix/federation/v1/version", 403), Some(Kind::Federation));
-        assert_eq!(classify("GET", "/_matrix/federation/v1/openid/userinfo", 200), None);
+        assert_eq!(
+            classify("GET", "/_matrix/federation/v1/version", 403),
+            Some(Kind::Federation)
+        );
+        assert_eq!(
+            classify("GET", "/_matrix/federation/v1/openid/userinfo", 200),
+            None
+        );
         assert_eq!(classify("GET", "/home/", 200), None);
         assert_eq!(classify("GET", "/assets/index-abc.js", 200), None);
         assert_eq!(classify("GET", "/config.json", 200), None);
-        assert_eq!(classify("GET", "/_matrix/client/v3/register/available?username=x", 429), Some(Kind::RateLimited));
+        assert_eq!(
+            classify(
+                "GET",
+                "/_matrix/client/v3/register/available?username=x",
+                429
+            ),
+            Some(Kind::RateLimited)
+        );
+    }
+}
+
+#[cfg(test)]
+mod more_tests {
+    use super::*;
+
+    #[test]
+    fn reads_nested_string_values() {
+        let value = json!({"request": {"method": "GET"}});
+        assert_eq!(str_at(&value, &["request", "method"]), "GET");
+    }
+
+    #[test]
+    fn returns_empty_for_missing_key_and_non_string_value() {
+        let value = json!({"request": {"status": 200}});
+        assert_eq!(str_at(&value, &["request", "method"]), "");
+        assert_eq!(str_at(&value, &["request", "status"]), "");
     }
 }

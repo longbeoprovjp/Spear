@@ -1,16 +1,16 @@
 diff --git a/src/app/features/settings/account/MatrixId.tsx b/src/app/features/settings/account/MatrixId.tsx
-index 0c06a75..71a41f8 100644
+index 86e501f..fce7448 100644
 --- a/src/app/features/settings/account/MatrixId.tsx
 +++ b/src/app/features/settings/account/MatrixId.tsx
-@@ -5,6 +5,7 @@ import { SequenceCard } from '../../../components/sequence-card';
- import { SequenceCardStyle } from '../styles.css';
+@@ -14,6 +14,7 @@ import { SequenceCardStyle } from '../styles.css';
  import { SettingTile } from '../../../components/setting-tile';
  import { copyToClipboard } from '../../../utils/dom';
+ import { useClient } from '../../../hooks/useClient';
 +import { getMxIdLocalPart } from '../../../utils/matrix';
  
  export function MatrixId() {
-   const mx = useMatrixClient();
-@@ -12,7 +13,7 @@ export function MatrixId() {
+   const ct = useClient();
+@@ -21,7 +22,7 @@ export function MatrixId() {
  
    return (
      <Box direction="Column" gap="100">
@@ -19,7 +19,7 @@ index 0c06a75..71a41f8 100644
        <SequenceCard
          className={SequenceCardStyle}
          variant="SurfaceVariant"
-@@ -20,7 +21,8 @@ export function MatrixId() {
+@@ -29,7 +30,8 @@ export function MatrixId() {
          gap="400"
        >
          <SettingTile

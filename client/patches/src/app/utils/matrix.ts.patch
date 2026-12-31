@@ -1,0 +1,21 @@
+diff --git a/src/app/utils/matrix.ts b/src/app/utils/matrix.ts
+index e24b777..4be3fc1 100644
+--- a/src/app/utils/matrix.ts
++++ b/src/app/utils/matrix.ts
+@@ -122,14 +122,14 @@ export const decryptFile = async (
+ export type UploadContent = File | Blob;
+ 
+ export const getUserDirectRooms = (ct: ClientContext, userId: string): string[] => {
+-  const rooms = Object.keys(ct.roomToSummary.read);
++  const rooms = Array.from(ct.roomToSummary.read.keys());
+   const directRooms = rooms.filter((roomId) => {
+     const summary = ct.roomToSummary.read.get(roomId);
+     const heroes = summary?.['m.heroes'];
+     return (
+       Array.isArray(heroes) &&
+       heroes.length === 1 &&
+-      heroes[1] === userId &&
++      heroes[0] === userId &&
+       ct.directRooms.read.has(roomId)
+     );
+   });

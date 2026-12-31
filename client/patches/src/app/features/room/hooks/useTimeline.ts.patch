@@ -1,0 +1,22 @@
+diff --git a/src/app/features/room/hooks/useTimeline.ts b/src/app/features/room/hooks/useTimeline.ts
+index d2ccd1d..9bc59be 100644
+--- a/src/app/features/room/hooks/useTimeline.ts
++++ b/src/app/features/room/hooks/useTimeline.ts
+@@ -22,7 +22,7 @@ import {
+ import { useAtom } from 'jotai';
+ import { Editor } from 'slate';
+ import { ReactEditor } from 'slate-react';
+-import { isKeyHotkey } from 'is-hotkey';
++import { isKeyFor } from '../../../plugins/spear/keybinds';
+ import { MessageEventWithoutRoomId } from 'neurone/lib/api/types';
+ import { ObservableValue } from 'neurone/lib/utils/observable';
+ import { editableActiveElement, scrollToBottom } from '../../../utils/dom';
+@@ -269,7 +269,7 @@ export const useUpArrowEdit = (editor: Editor, setEditId: (eventId: string) => v
+     useCallback(
+       async (evt) => {
+         if (
+-          isKeyHotkey('arrowup', evt) &&
++          isKeyFor('editLast', evt) &&
+           editableActiveElement() &&
+           ReactEditor.isFocused(editor) &&
+           isEmptyEditor(editor)

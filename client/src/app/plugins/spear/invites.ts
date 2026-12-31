@@ -1,3 +1,7 @@
+import type { ClientContext } from '../../../client/context';
+import { TimelineEvent as MatrixEvent, request, joined, enc, sendEvent, onTimeline as listen } from './matrix';
+import { getMxIdServer } from '../../utils/matrix';
+export type AdminRoom = {roomId: string; name?: string};
 // Spear: time-limited invite codes. continuwuity has no HTTP API for registration tokens, only
 // admin-room commands, so the admin's own client sends "!admin token issue --max-age 2h" to the
 // server's admin room and reads the server bot's answer. Only server admins are members of that
@@ -6,7 +10,6 @@
 // The bot (@conduit:<server>) answers with an m.notice that replies to our command, e.g.
 //   New registration token issued: `bsgz6FTLMD8xbXTR` . Expires in 1 hour (2026-11-22T20:59:33Z).
 // Expired tokens stop working and are removed by the server.
-import { MatrixClient, MatrixEvent, Room, RoomEvent } from 'matrix-js-sdk';
 
 export const INVITE_MAX_AGE = '2h';
 const REPLY_TIMEOUT_MS = 15_000;
@@ -16,15 +19,14 @@ export type InviteCode = {
   expires?: Date;
 };
 
-export const adminAlias = (mx: MatrixClient) => `#admins:${mx.getDomain()}`;
-export const serverBot = (mx: MatrixClient) => `@conduit:${mx.getDomain()}`;
+export const adminAlias = (mx: ClientContext) => `#admins:${getMxIdServer(mx.session.userId)}`;
+export const serverBot = (mx: ClientContext) => `@conduit:${getMxIdServer(mx.session.userId)}`;
 
 /** The admin room if this user is joined to it (= is a server admin), otherwise undefined. */
-export async function findAdminRoom(mx: MatrixClient): Promise<Room | undefined> {
+export async function findAdminRoom(mx: ClientContext): Promise<AdminRoom | undefined> {
   try {
-    const { room_id: roomId } = await mx.getRoomIdForAlias(adminAlias(mx));
-    const room = mx.getRoom(roomId);
-    return room?.getMyMembership() === 'join' ? room : undefined;
+    const {room_id: roomId} = await request<{room_id:string}>(mx, 'GET', '/directory/room/' + enc(adminAlias(mx)));
+    return joined(mx, roomId) ? {roomId, name: mx.roomToName.read.get(roomId)} : undefined;
   } catch {
     return undefined;
   }
@@ -39,8 +41,8 @@ export function parseInviteReply(body: string): InviteCode | undefined {
 }
 
 /** Asks the server for a new invite code that expires after INVITE_MAX_AGE. */
-export async function issueInviteCode(mx: MatrixClient, room: Room): Promise<InviteCode> {
-  if (room.hasEncryptionStateEvent()) {
+export async function issueInviteCode(mx: ClientContext, room: AdminRoom): Promise<InviteCode> {
+  if (mx.encryptedRooms.read.has(room.roomId)) {
     throw new Error("The admin room is encrypted, so the server bot can't answer there.");
   }
   const bot = serverBot(mx);
@@ -51,40 +53,44 @@ export async function issueInviteCode(mx: MatrixClient, room: Room): Promise<Inv
   let settle: ((ev: MatrixEvent) => void) | undefined;
   const isAnswer = (ev: MatrixEvent) =>
     commandId !== undefined &&
-    ev.getSender() === bot &&
-    ev.getContent()['m.relates_to']?.['m.in_reply_to']?.event_id === commandId;
+    ev.sender === bot &&
+    (ev.content as {'m.relates_to'?: {'m.in_reply_to'?: {event_id?: string}}})['m.relates_to']?.['m.in_reply_to']?.event_id === commandId;
 
-  const onTimeline = (ev: MatrixEvent, evRoom: Room | undefined) => {
-    if (evRoom?.roomId !== room.roomId) return;
+  const onTimeline = (ev: MatrixEvent) => {
     if (isAnswer(ev)) settle?.(ev);
     else seen.push(ev);
   };
 
   let timer: ReturnType<typeof setTimeout> | undefined;
-  mx.on(RoomEvent.Timeline, onTimeline);
+  const unsubscribe = listen(mx, room.roomId, onTimeline);
   try {
-    const answer = new Promise<MatrixEvent>((resolve, reject) => {
+    const answer = new Promise<MatrixEvent>((resolve) => {
       settle = resolve;
+    });
+    const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(
         () => reject(new Error('The server did not answer in time. Try again in a moment.')),
         REPLY_TIMEOUT_MS
       );
     });
-    const res = await mx.sendMessage(room.roomId, {
-      msgtype: 'm.text',
-      body: `!admin token issue --max-age ${INVITE_MAX_AGE}`,
-    });
-    commandId = res.event_id;
-    const early = seen.find(isAnswer);
-    if (early) settle?.(early);
+    const sendAndWait = async () => {
+      const res = await sendEvent(mx, room.roomId, 'm.room.message', {
+        msgtype: 'm.text',
+        body: `!admin token issue --max-age ${INVITE_MAX_AGE}`,
+      });
+      commandId = res.event_id;
+      const early = seen.find(isAnswer);
+      if (early) settle?.(early);
 
-    const body: string = (await answer).getContent().body ?? '';
-    const parsed = parseInviteReply(body);
-    if (!parsed) throw new Error(`Unexpected answer from the server: ${body.slice(0, 200)}`);
-    return parsed;
+      const body: string = ((await answer).content as {body?:string}).body ?? '';
+      const parsed = parseInviteReply(body);
+      if (!parsed) throw new Error(`Unexpected answer from the server: ${body.slice(0, 200)}`);
+      return parsed;
+    };
+    return await Promise.race([sendAndWait(), timeout]);
   } finally {
     clearTimeout(timer);
-    mx.removeListener(RoomEvent.Timeline, onTimeline);
+    unsubscribe();
   }
 }
 

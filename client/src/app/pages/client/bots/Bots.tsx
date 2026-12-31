@@ -1,3 +1,5 @@
+import { joinRoom, joined as isJoined } from '../../../plugins/spear/matrix';
+import { displayName } from '../../../plugins/spear/matrix';
 // Spear: Bots page (layout: SpearSidePage). In the dark left column, pick a kind of bot from the
 // dropdown and fill in its form; in the middle, your bots and the ones others share. Each tracker is its
 // own room where the bot posts alerts. "Only me" rooms contain just you and the
@@ -5,17 +7,17 @@
 // join. Server side: api/src/bots.rs.
 import React, { FormEventHandler, useCallback, useEffect, useState } from 'react';
 import { Box, Button, Chip, color, config, Icon, Icons, Input, Spinner, Text } from 'folds';
-import { MatrixClient } from 'matrix-js-sdk';
+import type { ClientContext as MatrixClient } from '../../../../client/context';
 import { SpearSidePage } from '../SpearSidePage';
 import { SequenceCard } from '../../../components/sequence-card';
 import { ScreenSize, useScreenSizeContext } from '../../../hooks/useScreenSize';
 import { optionStyle, selectStyle } from '../gallery/Gallery';
-import { useMatrixClient } from '../../../hooks/useMatrixClient';
+import { useClient } from '../../../hooks/useClient';
 import { useRoomNavigate } from '../../../hooks/useRoomNavigate';
 import { getMxIdLocalPart } from '../../../utils/matrix';
 import { UnreadBadge } from '../../../components/unread-badge';
-import { roomToUnreadAtom } from '../../../state/room/roomToUnread';
-import { useRoomUnread } from '../../../state/hooks/unread';
+import { roomToNotificationsAtom } from '../../../state/room/roomToNotifications';
+import { getRoomTotalNotifications, useRoomNotifications } from '../../../state/hooks/roomNotifications';
 
 import {
   BotKind,
@@ -31,9 +33,9 @@ import {
 
 /** Unread count of a bot's room, shown next to its name (its room isn't in the sidebar). */
 function RoomUnread({ roomId }: { roomId: string }) {
-  const unread = useRoomUnread(roomId, roomToUnreadAtom);
-  if (!unread || unread.total === 0) return null;
-  return <UnreadBadge highlight={unread.highlight > 0} count={unread.total} />;
+  const unread = getRoomTotalNotifications(useRoomNotifications(roomId, roomToNotificationsAtom));
+  if (!unread || unread.count === 0) return null;
+  return <UnreadBadge highlight={unread.highlight} count={unread.count} />;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -71,14 +73,15 @@ function describe(t: Tracker): string {
 }
 
 const userName = (mx: MatrixClient, userId: string) =>
-  mx.getUser(userId)?.displayName || getMxIdLocalPart(userId) || userId;
+  displayName(mx, userId) || getMxIdLocalPart(userId) || userId;
 
 /** Join the tracker's room if needed (asking the bot for an invite), then open it. */
 async function openTrackerRoom(mx: MatrixClient, t: Tracker): Promise<void> {
-  const membership = mx.getRoom(t.room_id)?.getMyMembership();
+  const membership = isJoined(mx, t.room_id) ? 'join' :
+    mx.state.invite.create.read.some(({roomId}) => roomId === t.room_id) ? 'invite' : undefined;
   if (membership === 'join') return;
   if (membership !== 'invite') await joinTracker(mx, t.id);
-  await mx.joinRoom(t.room_id);
+  await joinRoom(mx, t.room_id);
 }
 
 function VisibilityPicker({
@@ -115,7 +118,7 @@ function VisibilityPicker({
 }
 
 function SetupForm({ bot, onDone }: { bot: BotKind; onDone: (t: Tracker) => void }) {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const [visibility, setVisibility] = useState<BotVisibility>('private');
   const [webWhen, setWebWhen] = useState<'appears' | 'disappears'>('appears');
   const [changesEvery, setChangesEvery] = useState('60');
@@ -141,7 +144,7 @@ function SetupForm({ bot, onDone }: { bot: BotKind; onDone: (t: Tracker) => void
         visibility: steam ? 'shared' : visibility,
         config: kindConfig,
       });
-      await mx.joinRoom(t.room_id).catch(() => undefined);
+      await joinRoom(mx, t.room_id).catch(() => undefined);
       onDone(t);
     } catch (e) {
       setError(errText(e));
@@ -279,7 +282,7 @@ function SetupForm({ bot, onDone }: { bot: BotKind; onDone: (t: Tracker) => void
 }
 
 function MyTrackerRow({ t, onChanged }: { t: Tracker; onChanged: () => void }) {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const { navigateRoom } = useRoomNavigate();
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -393,11 +396,11 @@ function MyTrackerRow({ t, onChanged }: { t: Tracker; onChanged: () => void }) {
 }
 
 function SharedTrackerRow({ t }: { t: Tracker }) {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const { navigateRoom } = useRoomNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const joined = mx.getRoom(t.room_id)?.getMyMembership() === 'join';
+  const joined = isJoined(mx, t.room_id);
 
   const open = async () => {
     setBusy(true);
@@ -441,7 +444,7 @@ function SharedTrackerRow({ t }: { t: Tracker }) {
 }
 
 export function Bots() {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const { navigateRoom, navigateSpace } = useRoomNavigate();
   const [openingSpace, setOpeningSpace] = useState(false);
   const mobile = useScreenSizeContext() === ScreenSize.Mobile;
@@ -497,7 +500,7 @@ export function Bots() {
             const spaceId = data.space_id as string;
             setOpeningSpace(true);
             try {
-              if (mx.getRoom(spaceId)?.getMyMembership() !== 'join') await mx.joinRoom(spaceId);
+              if (!isJoined(mx, spaceId)) await joinRoom(mx, spaceId);
               navigateSpace(spaceId);
             } catch (e) {
               setError(errText(e));

@@ -1,0 +1,131 @@
+diff --git a/src/tracks/MemberAudioRenderer.tsx b/src/tracks/MemberAudioRenderer.tsx
+index e18f6fe..8f18a1f 100644
+--- a/src/tracks/MemberAudioRenderer.tsx
++++ b/src/tracks/MemberAudioRenderer.tsx
+@@ -13,7 +13,11 @@ import {
+ } from "@element-hq/matrixrtc-sdk";
+ import { type FC, useEffect, useMemo, useState } from "react";
+ 
+-import { useEarpieceAudioConfig } from "../MediaDevicesContext";
++import { logger } from "matrix-js-sdk/lib/logger";
++
++import { elementVolumeWorks, SOUNDBOARD_TRACK, trackLevel$ } from "../livekit/spearVolumes";
++import { getUrlParams } from "../UrlParams";
++import { useMediaDevices, useEarpieceAudioConfig } from "../MediaDevicesContext";
+ import { useBehavior } from "../useBehavior";
+ import * as controls from "../controls";
+ 
+@@ -87,12 +91,13 @@ export const MemberAudioRenderer: FC<MemberAudioRendererProps> = ({
+     if (audioNodes.gain) audioNodes.gain.gain.value = volumeFactor;
+   }, [audioNodes.gain, volumeFactor]);
+ 
++  const boostContext = useBoostContext(audioContext);
+   const plugins = useMemo(
+     () =>
+       shouldUseAudioContext && audioNodes.gain && audioNodes.pan
+-        ? { context: audioContext, nodes: [audioNodes.gain, audioNodes.pan] }
+-        : { context: undefined, nodes: [] },
+-    [shouldUseAudioContext, audioContext, audioNodes],
++        ? { context: audioContext, nodes: [audioNodes.gain, audioNodes.pan], boostContext }
++        : { context: undefined, nodes: [], boostContext },
++    [shouldUseAudioContext, audioContext, audioNodes, boostContext],
+   );
+ 
+   return (
+@@ -110,7 +115,49 @@ export const MemberAudioRenderer: FC<MemberAudioRendererProps> = ({
+   );
+ };
+ 
++function useBoostContext(
++  audioContext?: AudioContext,
++): AudioContext | undefined {
++  const [running, setRunning] = useState(false);
++  useEffect(() => {
++    if (!audioContext) return;
++    const update = (): void => setRunning(audioContext.state === "running");
++    const resume = (): void => {
++      if (audioContext.state !== "running" && audioContext.state !== "closed")
++        audioContext.resume().catch(() => undefined);
++    };
++    update();
++    audioContext.onstatechange = update;
++    window.addEventListener("pointerdown", resume, true);
++    window.addEventListener("keydown", resume, true);
++    return (): void => {
++      setRunning(false);
++      audioContext.onstatechange = null;
++      window.removeEventListener("pointerdown", resume, true);
++      window.removeEventListener("keydown", resume, true);
++    };
++  }, [audioContext]);
++
++  const speaker = useBehavior(
++    useMediaDevices().audioOutput.selected$,
++  )?.id;
++  useEffect(() => {
++    if (
++      audioContext &&
++      speaker !== undefined &&
++      "setSinkId" in audioContext &&
++      !getUrlParams().controlledAudioDevices
++    )
++      (audioContext.setSinkId as (id: string) => Promise<void>)(speaker).catch(
++        (e) => logger.warn("Can't change the speaker for voices", e),
++      );
++  }, [audioContext, speaker]);
++
++  return running ? audioContext : undefined;
++}
++
+ interface AudioPlugins {
++  boostContext?: AudioContext;
+   context: AudioContext | undefined;
+   nodes: AudioNode[];
+ }
+@@ -128,7 +175,9 @@ const MemberAudio: FC<{
+   return tracks
+     .filter(
+       (track): track is AudioMediaTrack =>
+-        track.kind === "audio" && playedSources.has(track.source),
++        track.kind === "audio" &&
++        (playedSources.has(track.source) ||
++          (track.source === "unknown" && track.trackName === SOUNDBOARD_TRACK)),
+     )
+     .map((track) => (
+       <TrackAudio
+@@ -150,16 +199,32 @@ const TrackAudio: FC<{
+   plugins: AudioPlugins;
+ }> = ({ track, muted, plugins }) => {
+   const [element, setElement] = useState<HTMLAudioElement | null>(null);
++  const level = useBehavior(trackLevel$(track));
++  // Once boosted, keep the node while the slider crosses 100% to avoid gaps.
++  const [boosted, setBoosted] = useState(false);
++  if (!boosted && level !== null && (level > 1 || (!elementVolumeWorks && level !== 1)))
++    setBoosted(true);
++  const context = plugins.context ?? (boosted ? plugins.boostContext : undefined);
++  const boost = useMemo(
++    () => (boosted ? context?.createGain() : undefined),
++    [boosted, context],
++  );
+   useEffect(() => {
+-    track.setAudioContext(plugins.context, plugins.nodes);
+-  }, [track, plugins]);
++    track.setAudioContext(context, boost ? [boost, ...plugins.nodes] : plugins.nodes);
++  }, [track, context, plugins.nodes, boost]);
+   useEffect(() => {
+     if (element === null) return;
+     track.attach(element);
+     controls.setPlaybackStarted();
+     return (): void => track.detach(element);
+   }, [track, element]);
++  useEffect(() => {
++    if (level === null) return;
++    // LiveKit loses an exact zero on attach. Keep the element muted too.
++    track.setVolume(Math.min(level, 1) || 1e-6);
++    if (boost) boost.gain.value = level === 0 ? 0 : Math.max(level, 1);
++  }, [element, track, level, boost]);
+   // A live microphone has no captions to offer
+   // eslint-disable-next-line jsx-a11y/media-has-caption
+-  return <audio ref={setElement} muted={muted} data-testid="audio" />;
++  return <audio ref={setElement} muted={muted || level === 0} data-testid="audio" />;
+ };

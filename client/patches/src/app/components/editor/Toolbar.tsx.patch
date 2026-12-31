@@ -1,0 +1,142 @@
+diff --git a/src/app/components/editor/Toolbar.tsx b/src/app/components/editor/Toolbar.tsx
+index 56e2e56..cfefd39 100644
+--- a/src/app/components/editor/Toolbar.tsx
++++ b/src/app/components/editor/Toolbar.tsx
+@@ -40,11 +40,16 @@ import {
+ import * as css from './Editor.css';
+ import { BlockType, MarkType } from './types';
+ import { HeadingLevel } from './slate';
+-import { isMacOS } from '../../utils/user-agent';
+ import { KeySymbol } from '../../utils/key-symbol';
++import { useKeys } from '../../hooks/useKeys';
++import { keyLabels } from '../../plugins/spear/keybinds';
+ import { useSetting } from '../../state/hooks/settings';
+ import { stopPropagation } from '../../utils/keyboard';
+ 
++/** "Ctrl + B, F8": an action's keys for its tooltip; undefined if it has none. */
++const tipKeys = (combos: string[]): string | undefined =>
++  combos.map((combo) => keyLabels(combo).join(' + ')).join(', ') || undefined;
++
+ function BtnTooltip({ text, shortCode }: { text: string; shortCode?: string }) {
+   return (
+     <Tooltip style={{ padding: config.space.S300 }}>
+@@ -131,7 +136,7 @@ export function HeadingBlockButton() {
+   const level = headingLevel(editor);
+   const [anchor, setAnchor] = useState<RectCords>();
+   const isActive = isBlockActive(editor, BlockType.Heading);
+-  const modKey = isMacOS() ? KeySymbol.Command : 'Ctrl';
++  const keys = useKeys();
+ 
+   const handleMenuSelect = (selectedLevel: HeadingLevel) => {
+     setAnchor(undefined);
+@@ -166,7 +171,7 @@ export function HeadingBlockButton() {
+           <Menu style={{ padding: config.space.S100 }}>
+             <Box gap="100">
+               <TooltipProvider
+-                tooltip={<BtnTooltip text="Heading 1" shortCode={`${modKey} + 1`} />}
++                tooltip={<BtnTooltip text="Heading 1" shortCode={tipKeys(keys.heading1)} />}
+                 delay={500}
+               >
+                 {(triggerRef) => (
+@@ -181,7 +186,7 @@ export function HeadingBlockButton() {
+                 )}
+               </TooltipProvider>
+               <TooltipProvider
+-                tooltip={<BtnTooltip text="Heading 2" shortCode={`${modKey} + 2`} />}
++                tooltip={<BtnTooltip text="Heading 2" shortCode={tipKeys(keys.heading2)} />}
+                 delay={500}
+               >
+                 {(triggerRef) => (
+@@ -196,7 +201,7 @@ export function HeadingBlockButton() {
+                 )}
+               </TooltipProvider>
+               <TooltipProvider
+-                tooltip={<BtnTooltip text="Heading 3" shortCode={`${modKey} + 3`} />}
++                tooltip={<BtnTooltip text="Heading 3" shortCode={tipKeys(keys.heading3)} />}
+                 delay={500}
+               >
+                 {(triggerRef) => (
+@@ -262,7 +267,7 @@ export function ExitFormatting({ tooltip }: ExitFormattingProps) {
+ 
+ export function Toolbar() {
+   const editor = useSlate();
+-  const modKey = isMacOS() ? KeySymbol.Command : 'Ctrl';
++  const keys = useKeys();
+   const disableInline = isBlockActive(editor, BlockType.CodeBlock);
+ 
+   const canEscape = isBlockActive(editor, BlockType.Paragraph)
+@@ -279,32 +284,32 @@ export function Toolbar() {
+               <MarkButton
+                 format={MarkType.Bold}
+                 icon={Icons.Bold}
+-                tooltip={<BtnTooltip text="Bold" shortCode={`${modKey} + B`} />}
++                tooltip={<BtnTooltip text="Bold" shortCode={tipKeys(keys.bold)} />}
+               />
+               <MarkButton
+                 format={MarkType.Italic}
+                 icon={Icons.Italic}
+-                tooltip={<BtnTooltip text="Italic" shortCode={`${modKey} + I`} />}
++                tooltip={<BtnTooltip text="Italic" shortCode={tipKeys(keys.italic)} />}
+               />
+               <MarkButton
+                 format={MarkType.Underline}
+                 icon={Icons.Underline}
+-                tooltip={<BtnTooltip text="Underline" shortCode={`${modKey} + U`} />}
++                tooltip={<BtnTooltip text="Underline" shortCode={tipKeys(keys.underline)} />}
+               />
+               <MarkButton
+                 format={MarkType.StrikeThrough}
+                 icon={Icons.Strike}
+-                tooltip={<BtnTooltip text="Strike Through" shortCode={`${modKey} + S`} />}
++                tooltip={<BtnTooltip text="Strike Through" shortCode={tipKeys(keys.strike)} />}
+               />
+               <MarkButton
+                 format={MarkType.Code}
+                 icon={Icons.Code}
+-                tooltip={<BtnTooltip text="Inline Code" shortCode={`${modKey} + [`} />}
++                tooltip={<BtnTooltip text="Inline Code" shortCode={tipKeys(keys.code)} />}
+               />
+               <MarkButton
+                 format={MarkType.Spoiler}
+                 icon={Icons.EyeBlind}
+-                tooltip={<BtnTooltip text="Spoiler" shortCode={`${modKey} + H`} />}
++                tooltip={<BtnTooltip text="Spoiler" shortCode={tipKeys(keys.spoiler)} />}
+               />
+             </Box>
+             <Line variant="SurfaceVariant" direction="Vertical" style={{ height: toRem(12) }} />
+@@ -313,22 +318,22 @@ export function Toolbar() {
+             <BlockButton
+               format={BlockType.BlockQuote}
+               icon={Icons.BlockQuote}
+-              tooltip={<BtnTooltip text="Block Quote" shortCode={`${modKey} + '`} />}
++              tooltip={<BtnTooltip text="Block Quote" shortCode={tipKeys(keys.quote)} />}
+             />
+             <BlockButton
+               format={BlockType.CodeBlock}
+               icon={Icons.BlockCode}
+-              tooltip={<BtnTooltip text="Block Code" shortCode={`${modKey} + ;`} />}
++              tooltip={<BtnTooltip text="Block Code" shortCode={tipKeys(keys.codeBlock)} />}
+             />
+             <BlockButton
+               format={BlockType.OrderedList}
+               icon={Icons.OrderList}
+-              tooltip={<BtnTooltip text="Ordered List" shortCode={`${modKey} + 7`} />}
++              tooltip={<BtnTooltip text="Ordered List" shortCode={tipKeys(keys.orderedList)} />}
+             />
+             <BlockButton
+               format={BlockType.UnorderedList}
+               icon={Icons.UnorderList}
+-              tooltip={<BtnTooltip text="Unordered List" shortCode={`${modKey} + 8`} />}
++              tooltip={<BtnTooltip text="Unordered List" shortCode={tipKeys(keys.unorderedList)} />}
+             />
+             <HeadingBlockButton />
+           </Box>
+@@ -338,7 +343,7 @@ export function Toolbar() {
+               <Box shrink="No" gap="100">
+                 <ExitFormatting
+                   tooltip={
+-                    <BtnTooltip text="Exit Formatting" shortCode={`Escape, ${modKey} + E`} />
++                    <BtnTooltip text="Exit Formatting" shortCode={tipKeys(['escape', ...keys.clearFormat])} />
+                   }
+                 />
+               </Box>

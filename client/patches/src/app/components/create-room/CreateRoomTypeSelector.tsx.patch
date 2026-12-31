@@ -1,8 +1,8 @@
 diff --git a/src/app/components/create-room/CreateRoomTypeSelector.tsx b/src/app/components/create-room/CreateRoomTypeSelector.tsx
-index b1f69c3..4c5f7a9 100644
+index c23d99e..1f560fd 100644
 --- a/src/app/components/create-room/CreateRoomTypeSelector.tsx
 +++ b/src/app/components/create-room/CreateRoomTypeSelector.tsx
-@@ -70,6 +70,32 @@ export function CreateRoomTypeSelector({
+@@ -79,6 +79,32 @@ export function CreateRoomTypeSelector({
            </Box>
          </SettingTile>
        </SequenceCard>

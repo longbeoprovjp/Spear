@@ -1,3 +1,5 @@
+import { useRoomsNotifications, useRoomsTotalNotifications } from '../../../state/hooks/roomNotifications';
+import { roomToNotificationsAtom } from '../../../state/room/roomToNotifications';
 // Spear: sidebar button for the Bots page. Bot rooms (trackers) aren't in the sidebar, so their
 // unread messages show as a badge on this button.
 import React, { useMemo } from 'react';
@@ -11,16 +13,16 @@ import {
   SidebarItemTooltip,
 } from '../../../components/sidebar';
 import { UnreadBadge } from '../../../components/unread-badge';
-import { useMatrixClient } from '../../../hooks/useMatrixClient';
+import { useClient } from '../../../hooks/useClient';
 import { allRoomsAtom } from '../../../state/room-list/roomList';
-import { roomToUnreadAtom } from '../../../state/room/roomToUnread';
+import { unreadRoomsAtom } from '../../../state/room/roomToUnread';
 import { useRoomsUnread } from '../../../state/hooks/unread';
 import { isTrackerRoom } from '../../../plugins/spear/botRooms';
 import { getBotsPath } from '../../pathUtils';
 
 export function BotsTab() {
   const navigate = useNavigate();
-  const mx = useMatrixClient();
+  const mx = useClient();
   const selected = !!useMatch({ path: getBotsPath(), caseSensitive: true, end: false });
   const allRooms = useAtomValue(allRoomsAtom);
   // Must be the same array between renders: useRoomsUnread builds a new subscription whenever it
@@ -29,7 +31,8 @@ export function BotsTab() {
     () => allRooms.filter((id) => isTrackerRoom(mx, id)),
     [mx, allRooms]
   );
-  const unread = useRoomsUnread(trackerRooms, roomToUnreadAtom);
+  const unreadRooms = useRoomsUnread(trackerRooms, unreadRoomsAtom);
+  const unread = useRoomsTotalNotifications(useRoomsNotifications(trackerRooms, roomToNotificationsAtom));
 
   return (
     <SidebarItem active={selected}>
@@ -45,9 +48,9 @@ export function BotsTab() {
           </SidebarAvatar>
         )}
       </SidebarItemTooltip>
-      {unread && (
-        <SidebarItemBadge hasCount={unread.total > 0}>
-          <UnreadBadge highlight={unread.highlight > 0} count={unread.total} />
+      {(unread.count > 0 || unreadRooms.size > 0) && (
+        <SidebarItemBadge hasCount={unread.count > 0}>
+          <UnreadBadge highlight={unread.highlight} count={unread.count} />
         </SidebarItemBadge>
       )}
     </SidebarItem>

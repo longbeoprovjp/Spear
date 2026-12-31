@@ -1,15 +1,13 @@
 diff --git a/src/app/pages/auth/login/loginUtil.ts b/src/app/pages/auth/login/loginUtil.ts
-index ba5b0bc..3984704 100644
+index 787c3f7..416a8dc 100644
 --- a/src/app/pages/auth/login/loginUtil.ts
 +++ b/src/app/pages/auth/login/loginUtil.ts
-@@ -92,7 +92,9 @@ export const login = async (
-       });
+@@ -103,7 +103,7 @@ export const login = async (
+       return [LoginError.UserDeactivated, undefined];
      }
  
--    if (err.httpStatus === 403) {
-+    // Spear: continuwuity answers an unknown username with 404 M_NOT_FOUND, which showed as
-+    // "Unknown reason". Same message as a wrong password, so it doesn't reveal who has an account.
-+    if (err.httpStatus === 403 || err.httpStatus === 404) {
-       throw new MatrixError({
-         errcode: LoginError.Forbidden,
-       });
+-    if (loginError.status === 403) {
++    if (loginError.status === 403 || loginError.status === 404) {
+       return [LoginError.Forbidden, undefined];
+     }
+ 

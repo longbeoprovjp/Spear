@@ -1,0 +1,14 @@
+--- a/src/app/state/settings.ts
++++ b/src/app/state/settings.ts
+@@ -68,8 +68,9 @@ export interface Settings {
+ }
+ 
+ const defaultSettings: Settings = {
+-  themeId: undefined,
+-  useSystemTheme: true,
++  // Spear demo: dark like the screenshots.
++  themeId: 'dark-theme',
++  useSystemTheme: false,
+   lightThemeId: undefined,
+   darkThemeId: undefined,
+   monochromeMode: false,

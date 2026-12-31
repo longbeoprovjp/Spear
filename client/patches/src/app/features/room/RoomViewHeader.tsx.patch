@@ -1,0 +1,99 @@
+diff --git a/src/app/features/room/RoomViewHeader.tsx b/src/app/features/room/RoomViewHeader.tsx
+index bd06250..8069b5a 100644
+--- a/src/app/features/room/RoomViewHeader.tsx
++++ b/src/app/features/room/RoomViewHeader.tsx
+@@ -389,6 +389,7 @@ function CallButton() {
+             fill="None"
+             ref={triggerRef}
+             onClick={handleOpenMenu}
++            aria-label="Call"
+             onContextMenu={(evt) => {
+               evt.preventDefault();
+               startCall(roomId, {
+@@ -439,6 +440,18 @@ export function RoomViewHeader({ callView }: { callView?: boolean }) {
+   const roomId = useRoom();
+   const spaceId = useSpaceOptionally();
+   const [menuAnchor, setMenuAnchor] = useState<RectCords>();
++  const navigate = useNavigate();
++  const encryptedRoom = useObservableValue(ct.encryptedRooms).has(roomId);
++  const handleSearchClick = () => {
++    const searchParams: _SearchPathSearchParams = {
++      rooms: roomId,
++    };
++    const path = spaceId
++      ? getSpaceSearchPath(ct.roomToAlias.read.get(spaceId) ?? spaceId)
++      : getHomeSearchPath();
++    navigate(withSearchParam(path, searchParams));
++  };
++
+   const [pinMenuAnchor, setPinMenuAnchor] = useState<RectCords>();
+   const [threadsMenuAnchor, setThreadsMenuAnchor] = useState<RectCords>();
+   const roomToJoinRule = useObservableValue(ct.roomToJoinRule);
+@@ -505,7 +518,7 @@ export function RoomViewHeader({ callView }: { callView?: boolean }) {
+           <BackRouteHandler>
+             {(onBack) => (
+               <Box shrink="No" alignItems="Center">
+-                <IconButton fill="None" onClick={onBack}>
++                <IconButton fill="None" onClick={onBack} aria-label="Back">
+                   <Icon src={Icons.ArrowLeft} />
+                 </IconButton>
+               </Box>
+@@ -578,6 +591,28 @@ export function RoomViewHeader({ callView }: { callView?: boolean }) {
+         </Box>
+ 
+         <Box shrink="No">
++          {!encryptedRoom && (
++            <TooltipProvider
++              position="Bottom"
++              offset={4}
++              tooltip={
++                <Tooltip>
++                  <Text>Search</Text>
++                </Tooltip>
++              }
++            >
++              {(triggerRef) => (
++                <IconButton
++                  fill="None"
++                  ref={triggerRef}
++                  onClick={handleSearchClick}
++                  aria-label="Search"
++                >
++                  <Icon size="400" src={Icons.Search} />
++                </IconButton>
++              )}
++            </TooltipProvider>
++          )}
+           <TooltipProvider
+             position="Bottom"
+             offset={4}
+@@ -593,6 +628,7 @@ export function RoomViewHeader({ callView }: { callView?: boolean }) {
+                 style={{ position: 'relative' }}
+                 onClick={handleOpenPinMenu}
+                 ref={triggerRef}
++                aria-label="Pinned Messages"
+                 aria-pressed={!!pinMenuAnchor}
+               >
+                 {pinnedEvents.length > 0 && (
+@@ -717,7 +753,12 @@ export function RoomViewHeader({ callView }: { callView?: boolean }) {
+               }
+             >
+               {(triggerRef) => (
+-                <IconButton fill="None" ref={triggerRef} onClick={handleMemberToggle}>
++                <IconButton
++                  fill="None"
++                  ref={triggerRef}
++                  onClick={handleMemberToggle}
++                  aria-label="Members"
++                >
+                   <Icon size="400" src={Icons.User} />
+                 </IconButton>
+               )}
+@@ -739,6 +780,7 @@ export function RoomViewHeader({ callView }: { callView?: boolean }) {
+                 fill="None"
+                 onClick={handleOpenMenu}
+                 ref={triggerRef}
++                aria-label="More Options"
+                 aria-pressed={!!menuAnchor}
+               >
+                 <Icon size="400" src={Icons.VerticalDots} filled={!!menuAnchor} />

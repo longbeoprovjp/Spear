@@ -1,0 +1,32 @@
+diff --git a/sdk/src/media-backend/livekit/LivekitMediaTrack.ts b/sdk/src/media-backend/livekit/LivekitMediaTrack.ts
+index 3656836..1801ffc 100644
+--- a/sdk/src/media-backend/livekit/LivekitMediaTrack.ts
++++ b/sdk/src/media-backend/livekit/LivekitMediaTrack.ts
+@@ -135,6 +135,7 @@ export function createLivekitMediaTrack(
+     return {
+       ...base,
+       kind: "audio",
++      trackName: publication.trackName,
+       // LiveKit detects speakers per participant, so this is the member's
+       // activity, narrowed to the tracks that can be carrying it
+       isActive$: scope.behavior(
+@@ -176,7 +177,18 @@ export function createLivekitMediaTrack(
+       },
+     };
+ 
+-  return { ...base, kind: "video" };
++  return {
++    ...base,
++    kind: "video",
++    localStream: participant.isLocal,
++    participantIdentity: participant.identity,
++    readStreamReport: async () => {
++      const track = publication.track;
++      if (track instanceof RemoteTrack || track instanceof LocalTrack)
++        return (await track.getRTCStatsReport()) ?? undefined;
++      return undefined;
++    },
++  };
+ }
+ 
+ /**

@@ -2,6 +2,12 @@
 # Most services use host networking so WebRTC UDP works without NAT headaches (Linux only).
 # Run ./setup.sh once to create .env, then: docker compose up -d --build
 
+x-logging: &rotating-logs
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   livekit:
     image: livekit/livekit-server:v1.14.1
@@ -14,6 +20,7 @@ services:
       NODE_IP: ${SPEAR_RELAY_IP:-}
     volumes:
       - ${SPEAR_LIVEKIT_CONFIG:-./livekit.yaml}:/etc/livekit.yaml:ro
+    logging: *rotating-logs
     restart: unless-stopped
 
   # Matrix homeserver: accounts, servers (spaces), channels (rooms), E2EE messages.
@@ -55,6 +62,7 @@ services:
       CONTINUWUITY_AUTO_JOIN_ROOMS: ${SPEAR_AUTO_JOIN:-["#general:${SPEAR_HOST}"]}
     volumes:
       - continuwuity_data:/var/lib/continuwuity
+    logging: *rotating-logs
     restart: unless-stopped
 
   # MatrixRTC authorization: checks you're a real user on our homeserver, hands out LiveKit tokens.
@@ -73,10 +81,11 @@ services:
     # Reach our own Caddy directly instead of looping out through the relay and back.
     extra_hosts:
       - "${SPEAR_HOST}:127.0.0.1"
+    logging: *rotating-logs
     restart: unless-stopped
 
   # Web client: our Cinny fork (../client, v4.12.8) with our Element Call fork
-  # (../element-call, v0.20.1) embedded. Nginx inside listens on 80, so it stays on the
+  # (../element-call, v0.30.2) embedded. Nginx inside listens on 80, so it stays on the
   # bridge network bound to localhost.
   cinny:
     build:
@@ -84,6 +93,7 @@ services:
       dockerfile: client/spear.Dockerfile
     ports:
       - "127.0.0.1:8090:80"
+    logging: *rotating-logs
     restart: unless-stopped
 
   # Games, soundboard, GIF search, link checks, bots, and the login guard.
@@ -125,7 +135,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./games.json:/etc/spear/games.json:ro
-      # Tile pictures for the Games page, named after the game id (minecraft.jpg). New files show
+      # Tile pictures for the Games page, named after the game id (mygame.jpg). New files show
       # up without a restart.
       - ./game-pictures:/etc/spear/game-pictures:ro
       - spear_sounds:/var/lib/spear/sounds
@@ -133,6 +143,7 @@ services:
       - spear_changedetection:/var/lib/changedetection:ro
       # Caddy's access log, read for the Security page (admins only).
       - caddy_logs:/var/log/caddy:ro
+    logging: *rotating-logs
     restart: unless-stopped
 
   # Checks web pages for the "Page changes" bot. Only spear-api talks to it: it listens on
@@ -155,6 +166,7 @@ services:
       FETCH_WORKERS: "2"
     volumes:
       - spear_changedetection:/datastore
+    logging: *rotating-logs
     restart: unless-stopped
 
   changedetection-init:
@@ -164,6 +176,7 @@ services:
     entrypoint: ["chown", "-R", "65534:65534", "/datastore"]
     volumes:
       - spear_changedetection:/datastore
+    logging: *rotating-logs
     restart: "no"
 
   caddy:
@@ -181,11 +194,15 @@ services:
       DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:-}
       # Web Push public key the app subscribes with (see sygnal below). Empty = push off.
       SPEAR_VAPID_PUBLIC: ${SPEAR_VAPID_PUBLIC:-}
+      # Android app (Trusted Web Activity, android/README.md): SHA-256 of its signing certificate,
+      # like AB:CD:... Lets the app open full screen. Empty = no app linked.
+      SPEAR_ANDROID_CERT: ${SPEAR_ANDROID_CERT:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_logs:/var/log/caddy
       - caddy_data:/data
       - caddy_config:/config
+    logging: *rotating-logs
     restart: unless-stopped
 
   # Push gateway for "Push notifications" (phones and browsers with Spear closed). See sygnal.yaml.
@@ -203,6 +220,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+    logging: *rotating-logs
     restart: unless-stopped
 
 volumes:

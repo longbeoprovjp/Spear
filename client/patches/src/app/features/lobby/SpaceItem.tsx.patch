@@ -1,8 +1,8 @@
 diff --git a/src/app/features/lobby/SpaceItem.tsx b/src/app/features/lobby/SpaceItem.tsx
-index ed3eaff..60bdb4e 100644
+index fdd72d6..5259dc1 100644
 --- a/src/app/features/lobby/SpaceItem.tsx
 +++ b/src/app/features/lobby/SpaceItem.tsx
-@@ -297,6 +297,16 @@ function AddRoomButton({ item }: { item: HierarchyItem }) {
+@@ -331,6 +331,16 @@ function AddRoomButton({ item }: { item: HierarchyItem }) {
              >
                <Text size="T300">Voice Room</Text>
              </MenuItem>

@@ -1,0 +1,13 @@
+diff --git a/src/app/components/auth-layout/AuthLayout.tsx b/src/app/components/auth-layout/AuthLayout.tsx
+index 525298f..2a42df3 100644
+--- a/src/app/components/auth-layout/AuthLayout.tsx
++++ b/src/app/components/auth-layout/AuthLayout.tsx
+@@ -17,7 +17,7 @@ import CinnySVG from '../../../../public/res/svg/cinny.svg';
+ import { AuthFooter } from './AuthFooter';
+ 
+ export function AuthLogo({ large }: { large?: boolean }) {
+-  return <img className={css.AuthLogo({ large })} src={CinnySVG} alt="Cinny Logo" />;
++  return <img className={css.AuthLogo({ large })} src={CinnySVG} alt="Spear logo" />;
+ }
+ 
+ type AuthLayoutProps = {

@@ -45,28 +45,7 @@ const SOUNDS = [
   { id: 'boop', name: 'Boop', emoji: '👉', file: 'boop.wav' },
 ];
 
-type GameState = { status: string; message: string | null };
-const GAMES = [
-  {
-    id: 'minecraft', name: 'Minecraft', description: 'Survival world, started last spring.', picture: 'game-minecraft.jpg',
-    about: 'A sandbox game about placing blocks and going on adventures.', link: 'https://www.minecraft.net',
-    developer: 'Mojang Studios', publisher: 'Mojang Studios', released: '2011', genres: ['Sandbox', 'Survival'], port: 25565,
-  },
-  {
-    id: 'terraria', name: 'Terraria', description: 'Hardmode world, three bosses left.', picture: 'game-terraria.jpg',
-    about: 'Dig, fight, explore and build in a 2D world.', link: 'https://terraria.org',
-    developer: 'Re-Logic', publisher: 'Re-Logic', released: '2011', genres: ['Action', 'Adventure', 'Sandbox'], port: 7777,
-  },
-  {
-    id: 'valheim', name: 'Valheim', description: 'Our Viking world. The swamp is still unfinished.', picture: 'game-valheim.jpg',
-    about: 'A survival and exploration game set in a world inspired by Norse mythology.', link: 'https://www.valheimgame.com',
-    developer: 'Iron Gate AB', publisher: 'Coffee Stain Publishing', released: '2021', genres: ['Survival', 'Open world'], port: 2456,
-  },
-];
-
 export class DemoApi {
-  games = new Map<string, GameState>(GAMES.map((g) => [g.id, { status: g.id === 'valheim' ? 'running' : 'stopped', message: null }]));
-
   sounds = SOUNDS.map((s, i) => ({ ...s, mime: 'audio/wav', size: 40_000, uploader: [uid('dave'), uid('carol'), uid('bob'), uid('erin')][i], created: Date.now() - (i + 1) * 86_400_000 }));
 
   uploadedSounds = new Map<string, Blob>();
@@ -84,9 +63,9 @@ export class DemoApi {
       [Date.now() - 5 * 3_600_000, '🔔 "on sale" just showed up on https://tickets.example.com/tour'],
     ]);
     this.addTracker(uid('dave'), 'steam', "Dave's Steam", 'shared', { steam_id: '76561190000000000', persona: 'dave' }, t0 + 200, [
-      [Date.now() - 26 * 3_600_000, '🎮 Dave started playing Terraria'],
-      [Date.now() - 24 * 3_600_000, '⏹️ Dave stopped playing Terraria (2 h 5 min)'],
-      [Date.now() - 2 * 3_600_000, '🎮 Dave started playing Valheim'],
+      [Date.now() - 26 * 3_600_000, '🎮 Dave started playing Portal 2'],
+      [Date.now() - 24 * 3_600_000, '⏹️ Dave stopped playing Portal 2 (2 h 5 min)'],
+      [Date.now() - 2 * 3_600_000, '🎮 Dave started playing Stardew Valley'],
     ]);
   }
 
@@ -105,42 +84,6 @@ export class DemoApi {
     const t = { id: `t${this.trackers.length + 1}`, kind, owner, name, visibility, room_id: room, paused: false, created: ts, config };
     this.trackers.push(t);
     return t;
-  }
-
-  gameList() {
-    return GAMES.map((g) => {
-      const st = this.games.get(g.id) as GameState;
-      return {
-        id: g.id, name: g.name, description: g.description, status: st.status,
-        join: `${SERVER}:${g.port}`,
-        copy: [{ label: 'Address', value: `${SERVER}:${g.port}` }, ...(g.id === 'valheim' ? [{ label: 'Password', value: 'swamp-season' }] : [])],
-        message: st.message, picture: this.mediaUrl(g.picture), about: g.about, link: g.link,
-        developer: g.developer, publisher: g.publisher, released: g.released, genres: g.genres,
-      };
-    });
-  }
-
-  gameAction(id: string, action: string) {
-    const st = this.games.get(id);
-    const game = GAMES.find((g) => g.id === id);
-    if (!st || !game) throw new HttpError(404, 'M_NOT_FOUND', 'No such game');
-    if (action === 'start') {
-      st.status = 'starting';
-      st.message = 'Starting the server (in the demo this takes a few seconds)';
-      setTimeout(() => {
-        st.status = 'running';
-        st.message = null;
-        this.s.sendMessage(this.s.rooms.games, uid('spearbot'), { msgtype: 'm.notice', body: `🟢 ${game.name} server is online. Join: ${SERVER}:${game.port}` });
-      }, 4000);
-    } else {
-      st.status = 'stopping';
-      setTimeout(() => {
-        st.status = 'stopped';
-        st.message = null;
-        this.s.sendMessage(this.s.rooms.games, uid('spearbot'), { msgtype: 'm.notice', body: `⚪ ${game.name} server stopped.` });
-      }, 2500);
-    }
-    return { ok: true };
   }
 
   bots() {
@@ -188,13 +131,13 @@ export class DemoApi {
       if (!s) return json(404, { error: 'No such sound' });
       return window.fetch(this.mediaUrl(s.file));
     }
-    if (p === '/games' && method === 'GET') return json(200, this.gameList());
-    m = p.match(/^\/games\/([^/]+)\/(start|stop)$/);
-    if (m) return json(200, this.gameAction(m[1], m[2]));
+    // The host adds game servers; the demo has none.
+    if (p === '/games' && method === 'GET') return json(200, []);
     if (p === '/games/requests') {
       this.say('Thanks! In a real server, the admins would see your request.');
       return json(200, { ok: true });
     }
+    if (p.startsWith('/play/')) return json(503, { error: 'This game needs a Spear server, so it is not in the demo. Pick another one.' });
     if (p.startsWith('/gifs/search')) {
       // No GIF service in the demo: the demo's own GIFs (demo/make-gifs.py). Empty search = all of them.
       const GIFS: [string, string][] = [
@@ -324,6 +267,9 @@ export function matrixRoutes(s: DemoServer, uploads: Map<string, Blob>, mediaUrl
       return {};
     }),
     R('PUT', '/profile/([^/]+)/([^/]+)', () => ({})),
+    R('GET', '/auth_metadata', () => {
+      throw new HttpError(404, 'M_UNRECOGNIZED', 'Not supported');
+    }),
     R('GET', '/voip/turnServer', () => ({ uris: [], ttl: 86400 })),
     R('POST', '/keys/upload', () => ({ one_time_key_counts: { signed_curve25519: 50 } })),
     R('POST', '/keys/query', ({ body }) => {

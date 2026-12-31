@@ -1,3 +1,6 @@
+import { useSetAtom } from 'jotai';
+import { allRoomsAtom } from '../../state/room-list/roomList';
+import { request, enc, MatrixError } from '../../plugins/spear/matrix';
 // Spear: drop Watch Together rooms the server has already removed us from. The cleanup bot
 // (api/src/watch.rs) makes everyone leave before it bans an empty watch room, but an app that was
 // closed at the time can still have the room saved as joined. Shortly after start and every few
@@ -7,10 +10,7 @@
 // At most once per room, so a room that somehow survives the reload can't cause a reload loop;
 // then it is only removed from this session's list.
 import { useEffect } from 'react';
-import { ClientEvent, MatrixError } from 'matrix-js-sdk';
-import { useMatrixClient } from '../../hooks/useMatrixClient';
-import { isWatchRoom } from '../../plugins/spear/watch';
-import { clearCacheAndReload } from '../../../client/initMatrix';
+import { useClient } from '../../hooks/useClient';
 
 const CHECK_MS = 5 * 60 * 1000;
 const RELOADED_KEY = 'spear-watch-cleanup-reloaded';
@@ -24,17 +24,18 @@ const reloadedFor = (): string[] => {
 };
 
 export function SpearWatchCleanup() {
-  const mx = useMatrixClient();
+  const mx = useClient();
+  const setRooms = useSetAtom(allRoomsAtom);
 
   useEffect(() => {
     let cancelled = false;
     const check = async () => {
-      const rooms = mx.getRooms().filter((r) => r.getMyMembership() === 'join' && isWatchRoom(r));
+      const rooms = mx.state.join.watchRoom.read;
       const gone: string[] = [];
       await Promise.all(
         rooms.map(async (room) => {
           try {
-            await mx.getJoinedRoomMembers(room.roomId);
+            await request(mx, 'GET', '/rooms/' + enc(room.roomId) + '/joined_members');
           } catch (e) {
             if (e instanceof MatrixError && e.errcode === 'M_FORBIDDEN') gone.push(room.roomId);
           }
@@ -45,13 +46,10 @@ export function SpearWatchCleanup() {
       const fresh = gone.filter((id) => !done.includes(id));
       if (fresh.length > 0) {
         localStorage.setItem(RELOADED_KEY, JSON.stringify([...done, ...fresh].slice(-50)));
-        await clearCacheAndReload(mx);
+        await mx.clearCacheAndReload();
         return;
       }
-      gone.forEach((id) => {
-        mx.store.removeRoom(id);
-        mx.emit(ClientEvent.DeleteRoom, id);
-      });
+      setRooms((rooms) => rooms.filter((id) => !gone.includes(id)));
     };
     const first = window.setTimeout(check, 3 * 1000);
     const timer = window.setInterval(check, CHECK_MS);
@@ -60,7 +58,7 @@ export function SpearWatchCleanup() {
       window.clearTimeout(first);
       window.clearInterval(timer);
     };
-  }, [mx]);
+  }, [mx, setRooms]);
 
   return null;
 }

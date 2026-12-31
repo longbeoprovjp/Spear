@@ -1,3 +1,4 @@
+import { displayName } from '../../../plugins/spear/matrix';
 // Spear: the play page of a Play together game (playGames.ts). The game's site fills the page in
 // an iframe; a call keeps running while you're here (the call bar stays at the bottom). "Share
 // invite" posts the game's invite link or room code to a room, the call's room first; clicking such
@@ -7,7 +8,6 @@ import React, { FormEventHandler, useEffect, useMemo, useRef, useState } from 'r
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAtomValue, useSetAtom } from 'jotai';
 import FocusTrap from 'focus-trap-react';
-import { Room } from 'matrix-js-sdk';
 import {
   Box,
   Button,
@@ -26,25 +26,50 @@ import {
   Text,
 } from 'folds';
 import { Page, PageHeader } from '../../../components/page';
-import { useMatrixClient } from '../../../hooks/useMatrixClient';
+import { useClient } from '../../../hooks/useClient';
 import { stopPropagation } from '../../../utils/keyboard';
-import { isSpace } from '../../../utils/room';
 import { callEmbedAtom } from '../../../state/callEmbed';
 import { playCallPaneAtom } from '../../../state/playCallPane';
 import { useCallEmbedRef, useCallJoined } from '../../../hooks/useCallEmbed';
+import { useCallGame } from '../../../hooks/useCallGame';
+import { inviteToRoom } from '../../../plugins/spear/callGame';
 import { ScreenSize, useScreenSizeContext } from '../../../hooks/useScreenSize';
 import { getGamesPath } from '../../pathUtils';
-import { cleanInvite, PLAY_INVITE_KEY, PlayGame, playGame, playGameForLink } from './playGames';
+import { useStartGame } from '../../../hooks/useStartGame';
+import { ChessGame } from './ChessGame';
+import { builtInRoom, cleanInvite, cleanLink, personalLink, PlayGame, playGame } from './playGames';
 
-function ShareInvite({ game, onClose }: { game: PlayGame; onClose: () => void }) {
-  const mx = useMatrixClient();
+// What a game's site (and the ads on it) may do in our page. Left out on purpose: downloads, and
+// sending the whole page somewhere else, which would end the call. Windows and tabs of their own only
+// for sites with a sign-in window: elsewhere they are ads.
+const GAME_SANDBOX = [
+  'allow-scripts',
+  'allow-same-origin',
+  'allow-forms',
+  'allow-modals',
+  'allow-pointer-lock',
+  'allow-orientation-lock',
+  'allow-storage-access-by-user-activation',
+].join(' ');
+const SIGN_IN_SANDBOX = `${GAME_SANDBOX} allow-popups allow-popups-to-escape-sandbox`;
+
+function ShareInvite({
+  game,
+  join,
+  onClose,
+}: {
+  game: PlayGame;
+  join?: string;
+  onClose: () => void;
+}) {
+  const mx = useClient();
   const callRoom = useAtomValue(callEmbedAtom)?.roomId;
   const rooms = useMemo(
     () =>
-      mx
-        .getRooms()
-        .filter((r: Room) => r.getMyMembership() === 'join' && !isSpace(r))
-        .sort((a: Room, b: Room) => {
+      mx.state.join.create.read
+        .filter(({ roomId }) => !mx.spaceRooms.read.has(roomId))
+        .map(({ roomId }) => ({ roomId, name: mx.roomToName.read.get(roomId) ?? roomId }))
+        .sort((a, b) => {
           if (a.roomId === callRoom) return -1;
           if (b.roomId === callRoom) return 1;
           return a.name.localeCompare(b.name);
@@ -68,18 +93,10 @@ function ShareInvite({ game, onClose }: { game: PlayGame; onClose: () => void })
       );
       return;
     }
-    const body =
-      game.invite === 'code'
-        ? `🎮 ${game.name}: room code ${invite}. Join at ${game.url}`
-        : `🎮 Playing ${game.name}, join here: ${invite}`;
     setBusy(true);
     setError(undefined);
     try {
-      await mx.sendMessage(roomId, {
-        msgtype: 'm.text',
-        body,
-        [PLAY_INVITE_KEY]: { game: game.id, invite },
-      } as any);
+      await inviteToRoom(mx, roomId, game, invite);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -118,7 +135,9 @@ function ShareInvite({ game, onClose }: { game: PlayGame; onClose: () => void })
               style={{ padding: config.space.S400 }}
             >
               <Text size="T300" priority="300">
-                {game.how}
+                {game.room && 'Anyone with this link can join your room.'}
+                {!game.room && game.how}
+                {!game.room && game.invite === 'link' && ' Then paste it here.'}
               </Text>
               <Input
                 name="invite"
@@ -126,6 +145,7 @@ function ShareInvite({ game, onClose }: { game: PlayGame; onClose: () => void })
                 radii="300"
                 variant="SurfaceVariant"
                 placeholder={game.invite === 'code' ? 'Room code, e.g. ABCD' : 'Invite link'}
+                defaultValue={game.invite === 'link' ? join : undefined}
                 maxLength={game.invite === 'code' ? 4 : 300}
                 required
                 autoFocus
@@ -144,7 +164,7 @@ function ShareInvite({ game, onClose }: { game: PlayGame; onClose: () => void })
                     border: `${config.borderWidth.B300} solid ${color.SurfaceVariant.ContainerLine}`,
                   }}
                 >
-                  {rooms.map((r: Room) => (
+                  {rooms.map((r) => (
                     <option key={r.roomId} value={r.roomId}>
                       {r.roomId === callRoom ? `${r.name} (your call)` : r.name}
                     </option>
@@ -171,6 +191,82 @@ function ShareInvite({ game, onClose }: { game: PlayGame; onClose: () => void })
         </FocusTrap>
       </OverlayCenter>
     </Overlay>
+  );
+}
+
+/** In a call nobody was invited to this game yet: one button does it. */
+function InviteCall({
+  game,
+  join,
+  roomId,
+  onShare,
+}: {
+  game: PlayGame;
+  join?: string;
+  roomId: string;
+  onShare: () => void;
+}) {
+  const mx = useClient();
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const inviteCall = async () => {
+    setBusy(true);
+    setError(undefined);
+    let invite = join;
+    if (!invite) {
+      try {
+        invite = cleanInvite(game, await navigator.clipboard.readText());
+      } catch {
+        // The browser didn't let us read it: they paste the link instead.
+      }
+    }
+    if (!invite) {
+      setBusy(false);
+      onShare();
+      return;
+    }
+    try {
+      await inviteToRoom(mx, roomId, game, invite);
+      setSent(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Box
+      alignItems="Center"
+      gap="300"
+      style={{ padding: `${config.space.S200} ${config.space.S400}`, flexShrink: 0 }}
+    >
+      <Box grow="Yes" direction="Column" gap="100">
+        <Text size="T300">
+          {sent && 'Sent. Everyone in the call can join now.'}
+          {!sent && join && "The others in the call aren't invited to this room yet."}
+          {!sent && !join && `Everyone starts in their own room here. ${game.how} Then press Invite the call.`}
+        </Text>
+        {error && (
+          <Text size="T200" style={{ color: color.Critical.Main }}>
+            {error}
+          </Text>
+        )}
+      </Box>
+      <Button
+        size="300"
+        radii="300"
+        variant={sent ? 'Secondary' : 'Primary'}
+        fill={sent ? 'Soft' : 'Solid'}
+        onClick={inviteCall}
+        disabled={busy}
+        before={busy ? <Spinner size="100" variant="Primary" fill="Solid" /> : undefined}
+      >
+        <Text size="B300">{sent ? 'Invite again' : 'Invite the call'}</Text>
+      </Button>
+    </Box>
   );
 }
 
@@ -228,10 +324,31 @@ export function PlayTogether() {
   const inCall = useCallJoined(callEmbed);
   const [showCall, setShowCall] = useState(true);
   const mobile = useScreenSizeContext() === ScreenSize.Mobile;
+  const mx = useClient();
+  const current = useCallGame();
+  const rawJoin = params.get('join');
+  const join = game && rawJoin ? cleanLink(game, rawJoin) : undefined;
+  const ownRoom = game && join ? builtInRoom(game, join) : undefined;
+  const { start, starting, error: startError } = useStartGame();
+  const invited = !!join && current?.invite === join;
+  // A game we just started: its invitation takes a moment to come back.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    setSettled(false);
+    const timer = window.setTimeout(() => setSettled(true), 4000);
+    return () => window.clearTimeout(timer);
+  }, [join]);
+  const src = useMemo(() => {
+    if (!game || !join) return game?.url ?? '';
+    const userId = mx.session.userId ?? '';
+    const name = displayName(mx, userId) || userId.slice(1).split(':')[0];
+    const guest = !!current && !current.mine && current.invite === join;
+    return personalLink(game, join, name, !guest);
+    // A change in the call mustn't reload a game already in progress.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game, join, mx]);
 
   if (!game) return <Navigate to={getGamesPath()} replace />;
-  const join = params.get('join');
-  const src = join && playGameForLink(join)?.id === game.id ? join : game.url;
   const popOut = () => window.open(src, '_blank', 'noopener,noreferrer');
 
   return (
@@ -261,7 +378,9 @@ export function PlayTogether() {
               onClick={() => setShowCall((v) => !v)}
               before={<Icon size="100" src={Icons.Phone} />}
             >
-              <Text size="B300">{showCall ? 'Hide call' : 'Show call'}</Text>
+              <Text size="B300" style={{ whiteSpace: 'nowrap' }}>
+                {showCall ? 'Hide call' : 'Show call'}
+              </Text>
             </Button>
           )}
           <Button
@@ -271,7 +390,7 @@ export function PlayTogether() {
             onClick={() => setSharing(true)}
             before={<Icon size="100" src={Icons.UserPlus} />}
           >
-            <Text size="B300">Share invite</Text>
+            <Text size="B300">{mobile ? 'Invite' : 'Share invite'}</Text>
           </Button>
           <IconButton
             size="300"
@@ -282,30 +401,62 @@ export function PlayTogether() {
           >
             <Icon src={Icons.Reload} />
           </IconButton>
-          <IconButton
-            size="300"
-            radii="300"
-            onClick={popOut}
-            aria-label="Open in a new tab"
-            title="Open in a new tab (if signing in doesn't work here)"
-          >
-            <Icon src={Icons.External} />
-          </IconButton>
+          {(!game.builtIn || ownRoom) && (
+            <IconButton
+              size="300"
+              radii="300"
+              onClick={popOut}
+              aria-label="Open in a new tab"
+              title="Open in a new tab (if signing in doesn't work here)"
+            >
+              <Icon src={Icons.External} />
+            </IconButton>
+          )}
         </Box>
       </PageHeader>
+      {inCall && callEmbed && game.invite === 'link' && (join ? settled && !invited : !game.room) && (
+        <InviteCall
+          key={`${game.id}:${callEmbed.roomId}:${join}`}
+          game={game}
+          join={join}
+          roomId={callEmbed.roomId}
+          onShare={() => setSharing(true)}
+        />
+      )}
       <Box grow="Yes" direction={mobile ? 'Column' : 'Row'} style={{ minHeight: 0 }}>
         {inCall && showCall && mobile && <CallPane mobile />}
       <Box grow="Yes" style={{ position: 'relative', minHeight: 0, minWidth: 0 }}>
-        {game.embed ? (
+        {ownRoom && <ChessGame key={`${ownRoom}:${frameKey}`} id={ownRoom} />}
+        {game.builtIn && !ownRoom && (
+          <Box grow="Yes" direction="Column" alignItems="Center" justifyContent="Center" gap="300">
+            <Button
+              size="400"
+              radii="300"
+              variant="Primary"
+              disabled={!!starting}
+              onClick={() => start(game)}
+            >
+              <Text size="B400">Start a new game</Text>
+            </Button>
+            {startError && (
+              <Text size="T200" style={{ color: color.Critical.Main }}>
+                {startError}
+              </Text>
+            )}
+          </Box>
+        )}
+        {!game.builtIn && game.embed && (
           <iframe
             key={frameKey}
             title={game.name}
             src={src}
+            sandbox={game.signIn ? SIGN_IN_SANDBOX : GAME_SANDBOX}
             allow="autoplay; fullscreen; clipboard-read; clipboard-write"
             referrerPolicy="no-referrer"
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
           />
-        ) : (
+        )}
+        {!game.embed && (
           <Box
             grow="Yes"
             direction="Column"
@@ -323,7 +474,7 @@ export function PlayTogether() {
       </Box>
         {inCall && showCall && !mobile && <CallPane mobile={false} />}
       </Box>
-      {sharing && <ShareInvite game={game} onClose={() => setSharing(false)} />}
+      {sharing && <ShareInvite game={game} join={join} onClose={() => setSharing(false)} />}
     </Page>
   );
 }

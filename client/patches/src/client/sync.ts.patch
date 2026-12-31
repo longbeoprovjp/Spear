@@ -1,0 +1,24 @@
+diff --git a/src/client/sync.ts b/src/client/sync.ts
+index 024194f..2eeb8f0 100644
+--- a/src/client/sync.ts
++++ b/src/client/sync.ts
+@@ -18,6 +18,11 @@ import { ObservableValue } from 'neurone/lib/utils/observable';
+ import { ProgressCallback, responseProgress } from './responseProgress';
+ import { getInitialSyncFilter, getSyncFilter } from './filter';
+ 
++let syncPresence: 'online' | 'unavailable' = 'online';
++export const setSyncPresence = (value: typeof syncPresence) => {
++  syncPresence = value;
++};
++
+ type SyncError = Error | MatrixError;
+ 
+ export type SyncValue = [SyncError, undefined] | [undefined, GetSyncOK] | undefined;
+@@ -47,6 +52,7 @@ export const createSync = (request: MatrixRequest): [ObservableValue<SyncValue>,
+         searchParams: {
+           filter: since ? syncFilter : initialSyncFilter,
+           full_state: false,
++          set_presence: syncPresence,
+           timeout: 30000,
+           since,
+         },

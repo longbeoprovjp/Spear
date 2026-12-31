@@ -1,0 +1,110 @@
+diff --git a/src/app/components/editor/keyboard.ts b/src/app/components/editor/keyboard.ts
+index 1d9ec32..bd36f97 100644
+--- a/src/app/components/editor/keyboard.ts
++++ b/src/app/components/editor/keyboard.ts
+@@ -12,27 +12,23 @@ import { KeyboardEvent } from 'react';
+ import { Editor, Element as SlateElement, Range, Transforms } from 'slate';
+ import { isAnyMarkActive, isBlockActive, removeAllMark, toggleBlock, toggleMark } from './utils';
+ import { BlockType, MarkType } from './types';
++import { isKeyFor, KeyAction } from '../../plugins/spear/keybinds';
+ 
+-export const INLINE_HOTKEYS: Record<string, MarkType> = {
+-  'mod+b': MarkType.Bold,
+-  'mod+i': MarkType.Italic,
+-  'mod+u': MarkType.Underline,
+-  'mod+s': MarkType.StrikeThrough,
+-  'mod+[': MarkType.Code,
+-  'mod+h': MarkType.Spoiler,
+-};
+-const INLINE_KEYS = Object.keys(INLINE_HOTKEYS);
+-
+-export const BLOCK_HOTKEYS: Record<string, BlockType> = {
+-  'mod+7': BlockType.OrderedList,
+-  'mod+8': BlockType.UnorderedList,
+-  "mod+'": BlockType.BlockQuote,
+-  'mod+;': BlockType.CodeBlock,
+-};
+-const BLOCK_KEYS = Object.keys(BLOCK_HOTKEYS);
+-const isHeading1 = isKeyHotkey('mod+1');
+-const isHeading2 = isKeyHotkey('mod+2');
+-const isHeading3 = isKeyHotkey('mod+3');
++// Spear: the keys themselves are in plugins/spear/keybinds.ts (Settings -> Keyboard Shortcuts).
++const INLINE_ACTIONS: [KeyAction, MarkType][] = [
++  ['bold', MarkType.Bold],
++  ['italic', MarkType.Italic],
++  ['underline', MarkType.Underline],
++  ['strike', MarkType.StrikeThrough],
++  ['code', MarkType.Code],
++  ['spoiler', MarkType.Spoiler],
++];
++const BLOCK_ACTIONS: [KeyAction, BlockType][] = [
++  ['orderedList', BlockType.OrderedList],
++  ['unorderedList', BlockType.UnorderedList],
++  ['quote', BlockType.BlockQuote],
++  ['codeBlock', BlockType.CodeBlock],
++];
+ 
+ /**
+  * @return boolean true if shortcut is toggled.
+@@ -76,7 +72,7 @@ export const toggleKeyboardShortcut = (editor: Editor, event: KeyboardEvent<Elem
+     return true;
+   }
+ 
+-  if (isKeyHotkey('mod+e', event) || isKeyHotkey('escape', event)) {
++  if (isKeyFor('clearFormat', event) || isKeyHotkey('escape', event)) {
+     if (isAnyMarkActive(editor)) {
+       removeAllMark(editor);
+       return true;
+@@ -89,37 +85,29 @@ export const toggleKeyboardShortcut = (editor: Editor, event: KeyboardEvent<Elem
+     return false;
+   }
+ 
+-  const blockToggled = BLOCK_KEYS.find((hotkey) => {
+-    if (isKeyHotkey(hotkey, event)) {
+-      event.preventDefault();
+-      toggleBlock(editor, BLOCK_HOTKEYS[hotkey]);
+-      return true;
+-    }
+-    return false;
+-  });
+-  if (blockToggled) return true;
+-  if (isHeading1(event)) {
++  const block = BLOCK_ACTIONS.find(([action]) => isKeyFor(action, event));
++  if (block) {
++    event.preventDefault();
++    toggleBlock(editor, block[1]);
++    return true;
++  }
++  if (isKeyFor('heading1', event)) {
+     toggleBlock(editor, BlockType.Heading, { level: 1 });
+     return true;
+   }
+-  if (isHeading2(event)) {
++  if (isKeyFor('heading2', event)) {
+     toggleBlock(editor, BlockType.Heading, { level: 2 });
+     return true;
+   }
+-  if (isHeading3(event)) {
++  if (isKeyFor('heading3', event)) {
+     toggleBlock(editor, BlockType.Heading, { level: 3 });
+     return true;
+   }
+ 
+-  const inlineToggled = isBlockActive(editor, BlockType.CodeBlock)
+-    ? false
+-    : INLINE_KEYS.find((hotkey) => {
+-        if (isKeyHotkey(hotkey, event)) {
+-          event.preventDefault();
+-          toggleMark(editor, INLINE_HOTKEYS[hotkey]);
+-          return true;
+-        }
+-        return false;
+-      });
+-  return !!inlineToggled;
++  if (isBlockActive(editor, BlockType.CodeBlock)) return false;
++  const inline = INLINE_ACTIONS.find(([action]) => isKeyFor(action, event));
++  if (!inline) return false;
++  event.preventDefault();
++  toggleMark(editor, inline[1]);
++  return true;
+ };

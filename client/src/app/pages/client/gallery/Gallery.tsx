@@ -22,23 +22,26 @@ import {
 import FocusTrap from 'focus-trap-react';
 import { useAtomValue } from 'jotai';
 import { SpearSidePage } from '../SpearSidePage';
-import { useMatrixClient } from '../../../hooks/useMatrixClient';
+import { useClient } from '../../../hooks/useClient';
 import { useMediaAuthentication } from '../../../hooks/useMediaAuthentication';
 import { useRoomNavigate } from '../../../hooks/useRoomNavigate';
 import { allRoomsAtom } from '../../../state/room-list/roomList';
 import { mDirectAtom } from '../../../state/mDirectList';
 import { useRooms } from '../../../state/hooks/roomList';
-import { getMemberDisplayName } from '../../../utils/room';
+import { displayName } from '../../../plugins/spear/matrix';
 import { getMxIdLocalPart } from '../../../utils/matrix';
 import { stopPropagation } from '../../../utils/keyboard';
 import { ModalWide } from '../../../styles/Modal.css';
 import { ImageViewer } from '../../../components/image-viewer';
 import {
-  clearMediaCache,
   fetchMediaPage,
   GalleryItem,
-  loadMediaUrl,
+  galleryState,
+  loadGalleryUrl,
+  loadOlderPage,
   MediaKind,
+  refreshRoom,
+  trimGalleryUrls,
 } from '../../../plugins/spear/gallery';
 import { adminAlias, findAdminRoom, serverBot } from '../../../plugins/spear/invites';
 
@@ -74,7 +77,7 @@ export const optionStyle: React.CSSProperties = {
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function useMediaUrl(item: GalleryItem, which: 'thumb' | 'full', enabled: boolean) {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const useAuthentication = useMediaAuthentication();
   const [url, setUrl] = useState<string>();
   const [failed, setFailed] = useState(false);
@@ -83,7 +86,7 @@ function useMediaUrl(item: GalleryItem, which: 'thumb' | 'full', enabled: boolea
   useEffect(() => {
     if (!enabled || !src) return undefined;
     let alive = true;
-    loadMediaUrl(mx, src, useAuthentication)
+    loadGalleryUrl(mx, src, useAuthentication)
       .then((u) => alive && setUrl(u))
       .catch(() => alive && setFailed(true));
     return () => {
@@ -340,7 +343,7 @@ function Viewer({
 }
 
 export function Gallery() {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const mDirects = useAtomValue(mDirectAtom);
   const allRoomIds = useRooms(mx, allRoomsAtom, mDirects);
   // The server's admin room (server bot output, invite codes) and the server bot's own posts
@@ -352,18 +355,20 @@ export function Gallery() {
   const roomIds = useMemo(
     () =>
       allRoomIds.filter(
-        (id) => id !== adminRoomId && mx.getRoom(id)?.getCanonicalAlias() !== adminAlias(mx)
+        (id) => id !== adminRoomId && mx.roomToAlias.read.get(id) !== adminAlias(mx)
       ),
     [allRoomIds, adminRoomId, mx]
   );
   const bot = serverBot(mx);
   const { navigateRoom } = useRoomNavigate();
 
-  const [items, setItems] = useState<GalleryItem[]>([]);
-  // Per channel: the token for its next older page, or null once its start is reached.
-  const tokens = useRef(new Map<string, string | null>());
+  // What was loaded on earlier visits (see plugins/spear/gallery.ts).
+  const saved = useMemo(() => galleryState(mx), [mx]);
+  const [items, setItems] = useState<GalleryItem[]>(saved.items);
   const [loading, setLoading] = useState(false);
-  const [exhausted, setExhausted] = useState(false);
+  const [exhausted, setExhausted] = useState(
+    roomIds.length > 0 && roomIds.every((id) => saved.rooms.get(id)?.next === null)
+  );
   const [error, setError] = useState<string>();
 
   const [kind, setKind] = useState<KindFilter>('all');
@@ -371,70 +376,87 @@ export function Gallery() {
   const [roomFilter, setRoomFilter] = useState('');
   const [open, setOpen] = useState<GalleryItem>();
 
-  useEffect(() => () => clearMediaCache(), []);
+  useEffect(() => () => trimGalleryUrls(saved), [saved]);
+
+  const fetchPage = useCallback(
+    (roomId: string, from: string | undefined) => fetchMediaPage(mx, roomId, from),
+    [mx]
+  );
 
   /** Fetches one more page from every channel (or just the filtered one) that has more. */
   const loadRound = useCallback(
     async (only?: string): Promise<number> => {
-      const targets = (only ? [only] : roomIds).filter((id) => tokens.current.get(id) !== null);
+      const targets = (only ? [only] : roomIds).filter((id) => saved.rooms.get(id)?.next !== null);
       if (targets.length === 0) return 0;
       const results = await Promise.all(
         targets.map(async (roomId) => {
           try {
-            const page = await fetchMediaPage(mx, roomId, tokens.current.get(roomId) ?? undefined);
-            tokens.current.set(roomId, page.next ?? null);
-            return page.items;
+            return await loadOlderPage(saved, roomId, fetchPage);
           } catch (e) {
             setError(errText(e));
-            return [];
+            return 0;
           }
         })
       );
-      const found = results.flat();
-      setItems((prev) => {
-        const seen = new Set(prev.map((i) => i.key));
-        return [...prev, ...found.filter((i) => !seen.has(i.key))].sort((a, b) => b.ts - a.ts);
-      });
-      return found.length;
+      setItems(saved.items);
+      return results.reduce((sum, count) => sum + count, 0);
     },
-    [mx, roomIds]
+    [roomIds, saved, fetchPage]
   );
 
   const updateExhausted = useCallback(() => {
-    setExhausted(roomIds.every((id) => tokens.current.get(id) === null));
-  }, [roomIds]);
+    setExhausted(roomIds.every((id) => saved.rooms.get(id)?.next === null));
+  }, [roomIds, saved]);
 
-  // First load: a few rounds until there's enough to look at.
+  // First visit: a few rounds until there's enough to look at. Later visits show the saved items
+  // at once and only look for news.
   const started = useRef(false);
   useEffect(() => {
     if (started.current || roomIds.length === 0) return;
     started.current = true;
-    (async () => {
-      setLoading(true);
-      let total = 0;
-      for (let round = 0; round < MAX_INITIAL_ROUNDS && total < INITIAL_TARGET; round += 1) {
-        // eslint-disable-next-line no-await-in-loop
-        const n = await loadRound();
-        total += n;
-        if (roomIds.every((id) => tokens.current.get(id) === null)) break;
+    setLoading(true);
+    const run = async () => {
+      setItems(saved.items);
+      if (saved.loaded) {
+        await Promise.all(
+          roomIds.map(async (roomId) => {
+            try {
+              await refreshRoom(saved, roomId, fetchPage);
+            } catch (e) {
+              setError(errText(e));
+            }
+          })
+        );
+      } else {
+        let total = 0;
+        for (let round = 0; round < MAX_INITIAL_ROUNDS && total < INITIAL_TARGET; round += 1) {
+          // eslint-disable-next-line no-await-in-loop
+          const n = await loadRound();
+          total += n;
+          if (roomIds.every((id) => saved.rooms.get(id)?.next === null)) break;
+        }
+        saved.loaded = true;
       }
+      setItems(saved.items);
       updateExhausted();
       setLoading(false);
-    })();
-  }, [roomIds, loadRound, updateExhausted]);
+    };
+    saved.work = saved.work.then(run, run);
+  }, [roomIds, saved, fetchPage, loadRound, updateExhausted]);
 
   const loadOlder = async () => {
     setLoading(true);
-    await loadRound(roomFilter || undefined);
+    const run = () => loadRound(roomFilter || undefined);
+    saved.work = saved.work.then(run, run);
+    await saved.work;
     updateExhausted();
     setLoading(false);
   };
 
-  const roomName = useCallback((roomId: string) => mx.getRoom(roomId)?.name ?? 'channel', [mx]);
+  const roomName = useCallback((roomId: string) => mx.roomToName.read.get(roomId) ?? 'channel', [mx]);
   const senderName = useCallback(
     (roomId: string, userId: string) => {
-      const room = mx.getRoom(roomId);
-      return (room && getMemberDisplayName(room, userId)) ?? getMxIdLocalPart(userId) ?? userId;
+      return displayName(mx, userId) ?? getMxIdLocalPart(userId) ?? userId;
     },
     [mx]
   );
@@ -471,7 +493,7 @@ export function Gallery() {
   const shownMedia = filtered.filter((i) => i.kind !== 'link');
   const shownLinks = filtered.filter((i) => i.kind === 'link');
   const shown = filtered;
-  const moreAvailable = roomFilter ? tokens.current.get(roomFilter) !== null : !exhausted;
+  const moreAvailable = roomFilter ? saved.rooms.get(roomFilter)?.next !== null : !exhausted;
 
   const filters = (
     <Box direction="Column" gap="400">

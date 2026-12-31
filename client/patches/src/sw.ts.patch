@@ -1,19 +1,17 @@
 diff --git a/src/sw.ts b/src/sw.ts
-index 69293b1..f140199 100644
+index 2fc2a05..e97bb5c 100644
 --- a/src/sw.ts
 +++ b/src/sw.ts
-@@ -62,7 +62,9 @@ function requestSession(client: Client): Promise<SessionInfo | undefined> {
+@@ -40,7 +40,7 @@ async function requestSession(clientId: string, origin: string): Promise<Session
+     setTimeout(() => {
+       resolve(undefined);
+       pendingSessionRequests.delete(id);
+-    }, 3000);
++    }, 10000);
+   });
  
- async function requestSessionWithTimeout(
-   clientId: string,
--  timeoutMs = 3000
-+  // Spear: 3 s was too short while the page is busy starting up (crypto init, first sync);
-+  // media then went out without the token and showed "Failed to load image".
-+  timeoutMs = 10000
- ): Promise<SessionInfo | undefined> {
-   const client = await self.clients.get(clientId);
-   if (!client) return undefined;
-@@ -131,6 +133,49 @@ function fetchConfig(token: string): RequestInit {
+   return Promise.race([sessionPromise, timeout]);
+@@ -101,6 +101,49 @@ function fetchConfig(token: string): RequestInit {
    };
  }
  
@@ -36,7 +34,7 @@ index 69293b1..f140199 100644
 +    // Downloads come chunked (no Content-Length), so read up to the cap and give up past it.
 +    const reader = original.ok ? original.body?.getReader() : undefined;
 +    if (reader) {
-+      const chunks: Uint8Array[] = [];
++      const chunks: Uint8Array<ArrayBuffer>[] = [];
 +      let total = 0;
 +      for (;;) {
 +        // eslint-disable-next-line no-await-in-loop
@@ -51,7 +49,7 @@ index 69293b1..f140199 100644
 +          reader.cancel();
 +          break;
 +        }
-+        chunks.push(value);
++        chunks.push(value.slice());
 +      }
 +    }
 +  } catch {
@@ -63,18 +61,9 @@ index 69293b1..f140199 100644
  self.addEventListener('fetch', (event: FetchEvent) => {
    const { url, method } = event.request;
  
-@@ -142,7 +187,7 @@ self.addEventListener('fetch', (event: FetchEvent) => {
-   const session = sessions.get(clientId);
-   if (session) {
-     if (validMediaRequest(url, session.baseUrl)) {
--      event.respondWith(fetch(url, fetchConfig(session.accessToken)));
-+      event.respondWith(fetchMedia(url, session.accessToken));
-     }
-     return;
-   }
-@@ -150,9 +195,81 @@ self.addEventListener('fetch', (event: FetchEvent) => {
+@@ -112,9 +155,83 @@ self.addEventListener('fetch', (event: FetchEvent) => {
    event.respondWith(
-     requestSessionWithTimeout(clientId).then((s) => {
+     requestSession(clientId, new URL(url).origin).then((s) => {
        if (s && validMediaRequest(url, s.baseUrl)) {
 -        return fetch(url, fetchConfig(s.accessToken));
 +        return fetchMedia(url, s.accessToken);
@@ -129,7 +118,9 @@ index 69293b1..f140199 100644
 +        icon: '/public/android/android-chrome-192x192.png',
 +        badge: '/public/android/android-chrome-96x96.png',
 +        data: { room_id: data.room_id },
-+      });
++        // Otherwise a second message in the same chat replaces the first one without a sound.
++        renotify: true,
++      } as NotificationOptions);
 +      // Someone is looking at Spear right now: the app shows its own popup, so clear this one.
 +      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
 +      if (windows.some((w) => (w as WindowClient).focused && (w as WindowClient).visibilityState === 'visible')) {

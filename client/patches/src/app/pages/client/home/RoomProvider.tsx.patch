@@ -1,32 +1,31 @@
 diff --git a/src/app/pages/client/home/RoomProvider.tsx b/src/app/pages/client/home/RoomProvider.tsx
-index 4e16f79..80cd490 100644
+index 9d0052b..ebe9e9b 100644
 --- a/src/app/pages/client/home/RoomProvider.tsx
 +++ b/src/app/pages/client/home/RoomProvider.tsx
-@@ -1,11 +1,12 @@
+@@ -8,12 +8,14 @@ Please see LICENSE file in root of repository for full details.
+ */
+ 
  import React, { ReactNode } from 'react';
 -import { useParams } from 'react-router-dom';
 +import { Navigate, useParams } from 'react-router-dom';
++import { useClient } from '../../../hooks/useClient';
  import { useSelectedRoom } from '../../../hooks/router/useSelectedRoom';
  import { IsDirectRoomProvider, RoomProvider } from '../../../hooks/useRoom';
- import { useMatrixClient } from '../../../hooks/useMatrixClient';
  import { JoinBeforeNavigate } from '../../../features/join-before-navigate';
  import { useHomeRooms } from './useHomeRooms';
  import { useSearchParamsViaServers } from '../../../hooks/router/useSearchParamsViaServers';
 +import { getHomePath } from '../../pathUtils';
  
  export function HomeRouteRoomProvider({ children }: { children: ReactNode }) {
-   const mx = useMatrixClient();
-@@ -16,6 +17,13 @@ export function HomeRouteRoomProvider({ children }: { children: ReactNode }) {
+   const rooms = useHomeRooms();
+@@ -22,6 +24,10 @@ export function HomeRouteRoomProvider({ children }: { children: ReactNode }) {
+   const viaServers = useSearchParamsViaServers();
    const roomId = useSelectedRoom();
-   const room = mx.getRoom(roomId);
  
-+  // Spear: a room you're in that has moved into a space isn't a Home room any more. Home remembers
-+  // the last room it showed, so going back to Home used to land on a "join this room" card titled
-+  // with the room id; show the welcome page instead.
-+  if (room && room.getMyMembership() === 'join' && !rooms.includes(room.roomId)) {
++  const ct = useClient();
++  if (roomId && ct.state.join.create.read.some((item) => item.roomId === roomId) && !rooms.includes(roomId)) {
 +    return <Navigate to={getHomePath()} replace />;
 +  }
-+
-   if (!room || !rooms.includes(room.roomId)) {
+   if (!roomId || !rooms.includes(roomId)) {
      return (
        <JoinBeforeNavigate

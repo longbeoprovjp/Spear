@@ -1,0 +1,22 @@
+diff --git a/src/tile/SpotlightTile.module.css b/src/tile/SpotlightTile.module.css
+index 157277e..c0f3d7d 100644
+--- a/src/tile/SpotlightTile.module.css
++++ b/src/tile/SpotlightTile.module.css
+@@ -173,6 +173,17 @@ Please see LICENSE in the repository root for full details.
+   }
+ }
+ 
++/* Spear: "Watch stream", always visible (the rules above hide buttons until you hover) */
++.tile .watchStream {
++  opacity: 1;
++  position: absolute;
++  z-index: 1;
++  inset-block-start: 50%;
++  inset-inline-start: 50%;
++  transform: translate(-50%, -50%);
++  white-space: nowrap;
++}
++
+ .tile:has(:focus-visible) > div > button,
+ .tile > div:has([data-state="open"]) > button {
+   opacity: 1;

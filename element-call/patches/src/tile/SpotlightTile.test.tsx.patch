@@ -1,0 +1,89 @@
+diff --git a/src/tile/SpotlightTile.test.tsx b/src/tile/SpotlightTile.test.tsx
+index e61ccf4..0d4954a 100644
+--- a/src/tile/SpotlightTile.test.tsx
++++ b/src/tile/SpotlightTile.test.tsx
+@@ -14,12 +14,14 @@ import { BehaviorSubject } from "rxjs";
+ import { RTC_CALL_INTENT_AUDIO } from "matrix-js-sdk/lib/matrixrtc";
+ 
+ import { SpotlightTile } from "./SpotlightTile";
++import { setWatching } from "../livekit/spearWatchStreams";
+ import {
+   mockMediaDevices,
+   mockRtcMembership,
+   mockLocalMedia,
+   mockRemoteMedia,
+   mockRemoteScreenShare,
++  mockVideoTrack,
+ } from "../utils/test";
+ import { SpotlightTileViewModel } from "../state/TileViewModel";
+ import { constant } from "../state/Behavior";
+@@ -98,8 +100,9 @@ test("Screen share volume UI is shown when screen share has audio", async () =>
+   const vm = mockRemoteScreenShare(
+     mockRtcMembership("@alice:example.org", "AAAA"),
+     {},
+-    [],
++    [mockVideoTrack({ source: "screenShare", participantIdentity: "alice" })],
+   );
++  act(() => setWatching("alice", true)); // Spear
+ 
+   vi.spyOn(vm, "audioEnabled$", "get").mockReturnValue(constant(true));
+ 
+@@ -130,6 +133,58 @@ test("Screen share volume UI is shown when screen share has audio", async () =>
+ 
+   // Volume menu button should exist
+   expect(screen.queryByRole("button", { name: /volume/i })).toBeInTheDocument();
++  act(() => setWatching("alice", false)); // Spear
++});
++
++// Spear
++test("A stream is only shown after you choose to watch it", async () => {
++  const vm = mockRemoteScreenShare(
++    mockRtcMembership("@alice:example.org", "AAAA"),
++    {},
++    [mockVideoTrack({ source: "screenShare", participantIdentity: "alice" })],
++  );
++  vi.spyOn(vm, "audioEnabled$", "get").mockReturnValue(constant(true));
++
++  const user = userEvent.setup();
++  const { container } = render(
++    <TooltipProvider>
++      <SpotlightTile
++        vm={
++          new SpotlightTileViewModel(
++            constant([vm]),
++            constant(false),
++            constant("solid"),
++          )
++        }
++        targetWidth={300}
++        targetHeight={200}
++        expanded={false}
++        onToggleExpanded={vi.fn()}
++        showIndicators
++        showNameTags
++        showRingingStatus
++        focusable
++      />
++    </TooltipProvider>,
++  );
++  const button = (name: RegExp): HTMLElement | null =>
++    screen.queryByRole("button", { name });
++  const tile = screen.getByTestId("videoTile");
++
++  expect(await axe(container)).toHaveNoViolations();
++  expect(tile).toHaveAttribute("data-video-enabled", "false");
++  expect(button(/stop watching/i)).toBe(null);
++  expect(button(/volume/i)).toBe(null);
++
++  await user.click(button(/watch stream/i)!);
++  expect(tile).toHaveAttribute("data-video-enabled", "true");
++  expect(button(/watch stream/i)).toBe(null);
++  expect(button(/volume/i)).toBeInTheDocument();
++  expect(await axe(container)).toHaveNoViolations();
++
++  await user.click(button(/stop watching/i)!);
++  expect(button(/watch stream/i)).toBeInTheDocument();
++  expect(button(/volume/i)).toBe(null);
+ });
+ 
+ test("Screen share volume UI is hidden when screen share has no audio", async () => {

@@ -1,0 +1,44 @@
+diff --git a/src/app/pages/auth/AuthRoot.tsx b/src/app/pages/auth/AuthRoot.tsx
+index 5bd5dec..add4997 100644
+--- a/src/app/pages/auth/AuthRoot.tsx
++++ b/src/app/pages/auth/AuthRoot.tsx
+@@ -138,7 +138,7 @@ export function AuthRoot() {
+         <Box grow="Yes" direction="Row" gap="300" alignItems="Center">
+           <AuthLogo />
+           <Box grow="Yes">
+-            <Text size="H3">Cinny</Text>
++            <Text size="H3">Spear</Text>
+           </Box>
+           {sessions.length > 0 && (
+             <Chip
+@@ -154,17 +154,19 @@ export function AuthRoot() {
+         </Box>
+       }
+     >
+-      <Box direction="Column" gap="100">
+-        <Text as="label" size="L400" priority="300">
+-          Homeserver
+-        </Text>
+-        <ServerPicker
+-          server={server}
+-          serverList={clientConfig.homeserverList ?? []}
+-          allowCustomServer={clientConfig.allowCustomHomeservers}
+-          onServerChange={selectServer}
+-        />
+-      </Box>
++      {(clientConfig.allowCustomHomeservers || (clientConfig.homeserverList?.length ?? 0) > 1) && (
++        <Box direction="Column" gap="100">
++          <Text as="label" size="L400" priority="300">
++            Homeserver
++          </Text>
++          <ServerPicker
++            server={server}
++            serverList={clientConfig.homeserverList ?? []}
++            allowCustomServer={clientConfig.allowCustomHomeservers}
++            onServerChange={selectServer}
++          />
++        </Box>
++      )}
+       {discoveryState.status === AsyncStatus.Loading && (
+         <AuthLayoutLoading message="Looking for homeserver..." />
+       )}

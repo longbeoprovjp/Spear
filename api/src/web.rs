@@ -76,8 +76,13 @@ impl reqwest::dns::Resolve for PublicOnly {
     }
 }
 
-async fn lookup_public(name: String) -> Result<reqwest::dns::Addrs, Box<dyn std::error::Error + Send + Sync>> {
-    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((name.as_str(), 0)).await?.filter(|a| is_public(a.ip())).collect();
+async fn lookup_public(
+    name: String,
+) -> Result<reqwest::dns::Addrs, Box<dyn std::error::Error + Send + Sync>> {
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((name.as_str(), 0))
+        .await?
+        .filter(|a| is_public(a.ip()))
+        .collect();
     if addrs.is_empty() {
         return Err(PRIVATE.into());
     }
@@ -94,7 +99,11 @@ fn check_url(u: &reqwest::Url) -> Result<(), String> {
         return Err("links with a username or password in them aren't supported".into());
     }
     let host = u.host_str().ok_or("that link has no website in it")?;
-    if let Ok(ip) = host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>() {
+    if let Ok(ip) = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+    {
         if !is_public(ip) {
             return Err(PRIVATE.into());
         }
@@ -132,7 +141,10 @@ fn describe(e: &reqwest::Error) -> String {
     let mut src: Option<&dyn std::error::Error> = Some(e);
     while let Some(s) = src {
         let text = s.to_string();
-        if text.contains(PRIVATE) || text.contains("too many redirects") || text.starts_with("only http") {
+        if text.contains(PRIVATE)
+            || text.contains("too many redirects")
+            || text.starts_with("only http")
+        {
             return text;
         }
         src = s.source();
@@ -185,11 +197,24 @@ fn page_text(html: &str) -> String {
         } else {
             ">"
         };
-        let Some(m) = tag.find(end_marker) else {
-            i = lower.len();
-            break;
+        let close = if end_marker == ">" {
+            // An ordinary tag ends at the first '>' that is not inside a quoted
+            // attribute value, so a comparison operator such as `price > sold out`
+            // does not end the tag early.
+            match tag_end_unquoted(tag) {
+                Some(k) => k + 1,
+                None => {
+                    i = lower.len();
+                    break;
+                }
+            }
+        } else {
+            let Some(m) = tag.find(end_marker) else {
+                i = lower.len();
+                break;
+            };
+            tag[m..].find('>').map(|k| m + k + 1).unwrap_or(tag.len())
         };
-        let close = tag[m..].find('>').map(|k| m + k + 1).unwrap_or(tag.len());
         i += lt + close;
     }
     out.push_str(&html[i.min(html.len())..]);
@@ -203,6 +228,26 @@ fn page_text(html: &str) -> String {
         .replace("&gt;", ">")
         .replace("&amp;", "&");
     decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Byte index of the `>` that ends `tag`, skipping any inside a quoted attribute value. As in
+/// browsers, a quote only opens a value right after `=`. If that quote is never closed, the first
+/// `>` counts, so one broken tag doesn't hide the rest of the page from the trackers.
+/// Returns `None` when there is no `>` at all (incomplete input).
+fn tag_end_unquoted(tag: &str) -> Option<usize> {
+    let mut quote: Option<u8> = None;
+    let mut after_equals = false;
+    for (i, c) in tag.bytes().enumerate() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == b'>' => return Some(i),
+            None if after_equals && (c == b'"' || c == b'\'') => quote = Some(c),
+            None => {}
+        }
+        after_equals = quote.is_none() && (c == b'=' || (after_equals && c.is_ascii_whitespace()));
+    }
+    tag.find('>')
 }
 
 /// Where the keyword is in the text (ignoring upper/lower case), with a little text around it.
@@ -235,11 +280,23 @@ fn should_alert(when_gone: bool, was: bool, now: bool) -> bool {
 pub fn parse_request(config: &Value) -> Result<(String, String, &'static str), ApiError> {
     let bad = |m: &str| err(StatusCode::BAD_REQUEST, m);
     let url = parse_url(config["url"].as_str().unwrap_or_default())?;
-    let keyword: String = config["keyword"].as_str().unwrap_or_default().trim().chars().filter(|c| !c.is_control()).collect();
+    let keyword: String = config["keyword"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
     if keyword.is_empty() || keyword.chars().count() > MAX_KEYWORD_CHARS {
-        return Err(bad(&format!("give a word or phrase to look for, 1-{MAX_KEYWORD_CHARS} characters")));
+        return Err(bad(&format!(
+            "give a word or phrase to look for, 1-{MAX_KEYWORD_CHARS} characters"
+        )));
     }
-    let when = if config["when"].as_str() == Some("disappears") { "disappears" } else { "appears" };
+    let when = if config["when"].as_str() == Some("disappears") {
+        "disappears"
+    } else {
+        "appears"
+    };
     Ok((url, keyword, when))
 }
 
@@ -262,9 +319,17 @@ pub fn parse_url(input: &str) -> Result<String, ApiError> {
 /// so a link that doesn't work is reported on the Bots page instead of in chat later.
 pub async fn setup(bots: &Bots, config: &Value) -> Result<(Value, String, String), ApiError> {
     let (url, keyword, when) = parse_request(config)?;
-    let text = fetch_text(&bots.web, &url).await.map_err(|e| err(StatusCode::BAD_REQUEST, &format!("couldn't check that page: {e}")))?;
+    let text = fetch_text(&bots.web, &url).await.map_err(|e| {
+        err(
+            StatusCode::BAD_REQUEST,
+            &format!("couldn't check that page: {e}"),
+        )
+    })?;
     let present = find(&text, &keyword).is_some();
-    let host = reqwest::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+    let host = reqwest::Url::parse(&url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_default();
     let topic = format!("Watching {host} for \"{keyword}\"");
     let mut intro = format!(
         "I'll check {url} every 15 minutes and post here when \"{keyword}\" {when}. Right now it {} on the page.",
@@ -273,7 +338,11 @@ pub async fn setup(bots: &Bots, config: &Value) -> Result<(Value, String, String
     if text.len() < 200 {
         intro.push_str(" The page shows very little text without running its scripts, so this site may not work with me.");
     }
-    Ok((json!({ "url": url, "keyword": keyword, "when": when, "present": present }), topic, intro))
+    Ok((
+        json!({ "url": url, "keyword": keyword, "when": when, "present": present }),
+        topic,
+        intro,
+    ))
 }
 
 pub fn spawn(bots: Arc<Bots>) {
@@ -287,7 +356,11 @@ pub fn spawn(bots: Arc<Bots>) {
             let trackers = bots.active("web").await;
             fails.retain(|id, _| trackers.iter().any(|t| &t.id == id));
             for t in trackers {
-                let (Some(url), Some(keyword)) = (t.config["url"].as_str(), t.config["keyword"].as_str()) else { continue };
+                let (Some(url), Some(keyword)) =
+                    (t.config["url"].as_str(), t.config["keyword"].as_str())
+                else {
+                    continue;
+                };
                 let text = match fetch_text(&bots.web, url).await {
                     Ok(text) => text,
                     Err(e) => {
@@ -301,7 +374,8 @@ pub fn spawn(bots: Arc<Bots>) {
                     }
                 };
                 if fails.remove(&t.id).unwrap_or(0) >= FAILS_BEFORE_ALERT {
-                    bots.post(&t.room_id, "The page loads again.", "The page loads again.").await;
+                    bots.post(&t.room_id, "The page loads again.", "The page loads again.")
+                        .await;
                 }
                 let found = find(&text, keyword);
                 let was = t.config["present"].as_bool().unwrap_or(false);
@@ -334,7 +408,8 @@ pub fn spawn(bots: Arc<Bots>) {
                     bots.post(&t.room_id, &text, &html).await;
                 }
                 // Remember the new state either way, so the next change is noticed.
-                bots.set_config(&t.id, "present", json!(found.is_some())).await;
+                bots.set_config(&t.id, "present", json!(found.is_some()))
+                    .await;
             }
         }
     });
@@ -346,7 +421,19 @@ mod tests {
 
     #[test]
     fn only_public_addresses() {
-        for ip in ["127.0.0.1", "10.1.2.3", "192.168.1.10", "172.16.0.1", "100.100.1.2", "169.254.1.1", "0.0.0.0", "::1", "fd7a:115c:a1e0::1", "fe80::1", "::ffff:192.168.1.1"] {
+        for ip in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "192.168.1.10",
+            "172.16.0.1",
+            "100.100.1.2",
+            "169.254.1.1",
+            "0.0.0.0",
+            "::1",
+            "fd7a:115c:a1e0::1",
+            "fe80::1",
+            "::ffff:192.168.1.1",
+        ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip} should be blocked");
         }
         for ip in ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"] {
@@ -360,18 +447,34 @@ mod tests {
         assert!(ok("https://example.com/item?id=1").is_ok());
         assert!(ok("http://192.168.1.1/admin").is_err());
         assert!(ok("http://[::1]:8080/").is_err());
-        assert!(ok("http://2130706433/").is_err(), "127.0.0.1 written as one number");
+        assert!(
+            ok("http://2130706433/").is_err(),
+            "127.0.0.1 written as one number"
+        );
         assert!(ok("file:///etc/passwd").is_err());
         assert!(ok("https://user:pw@example.com/").is_err());
     }
 
     #[test]
     fn form_is_checked() {
-        let (url, kw, when) = parse_request(&json!({ "url": " example.com/shop ", "keyword": " In stock " })).unwrap();
-        assert_eq!((url.as_str(), kw.as_str(), when), ("https://example.com/shop", "In stock", "appears"));
-        assert_eq!(parse_request(&json!({ "url": "https://a.com", "keyword": "x", "when": "disappears" })).unwrap().2, "disappears");
+        let (url, kw, when) =
+            parse_request(&json!({ "url": " example.com/shop ", "keyword": " In stock " }))
+                .unwrap();
+        assert_eq!(
+            (url.as_str(), kw.as_str(), when),
+            ("https://example.com/shop", "In stock", "appears")
+        );
+        assert_eq!(
+            parse_request(&json!({ "url": "https://a.com", "keyword": "x", "when": "disappears" }))
+                .unwrap()
+                .2,
+            "disappears"
+        );
         assert!(parse_request(&json!({ "url": "https://a.com", "keyword": "  " })).is_err());
-        assert!(parse_request(&json!({ "url": "http://localhost:8080", "keyword": "x" })).is_ok(), "names are checked when loading");
+        assert!(
+            parse_request(&json!({ "url": "http://localhost:8080", "keyword": "x" })).is_ok(),
+            "names are checked when loading"
+        );
         assert!(parse_request(&json!({ "url": "http://127.0.0.1", "keyword": "x" })).is_err());
     }
 
@@ -381,10 +484,43 @@ mod tests {
                     <body><!-- sold out --><h1>Widget</h1><p>Back&nbsp;in   <b>STOCK</b> &amp; ready</p></body></html>";
         let text = page_text(html);
         assert_eq!(text, "Widget Back in STOCK & ready");
-        assert!(find(&text, "sold out").is_none(), "script, style and comments are skipped");
-        assert_eq!(find(&text, "in stock").as_deref(), Some("Widget Back in STOCK & ready"));
+        assert!(
+            find(&text, "sold out").is_none(),
+            "script, style and comments are skipped"
+        );
+        assert_eq!(
+            find(&text, "in stock").as_deref(),
+            Some("Widget Back in STOCK & ready")
+        );
         assert_eq!(page_text("plain text, no tags"), "plain text, no tags");
         assert_eq!(page_text("broken <b"), "broken");
+        // A '>' inside a quoted attribute must not end the tag early: the comparison
+        // operator stays hidden and only the visible text after the tag is kept.
+        for open_tag in [
+            "<p title=\"price > sold out\">",
+            "<p title='price > sold out'>",
+        ] {
+            let text = page_text(&format!("{open_tag}Available</p>"));
+            assert_eq!(text, "Available");
+            assert!(
+                find(&text, "sold out").is_none(),
+                "quoted attribute text is not searchable"
+            );
+            assert!(
+                find(&text, "available").is_some(),
+                "visible keyword is kept"
+            );
+        }
+        // Stray quotes must not hide the rest of the page.
+        for (html, text) in [
+            ("<a title=\"x>Available</a> sold out", "Available sold out"),
+            ("<a title='x>Available</a> sold out", "Available sold out"),
+            ("<p don't>Available</p> sold out", "Available sold out"),
+            ("<a title=x\">Available</a> sold out", "Available sold out"),
+            ("<p title = \"a > b\">Available</p>", "Available"),
+        ] {
+            assert_eq!(page_text(html), text, "{html}");
+        }
     }
 
     #[test]
@@ -406,7 +542,11 @@ mod tests {
             let _ = s.read(&mut [0u8; 1024]).await;
             let _ = s.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://192.168.1.1/admin\r\nContent-Length: 0\r\n\r\n").await;
         });
-        let c = reqwest::Client::builder().no_proxy().redirect(redirects()).build().unwrap();
+        let c = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(redirects())
+            .build()
+            .unwrap();
         let e = c.get(format!("http://{addr}/")).send().await.unwrap_err();
         assert_eq!(describe(&e), PRIVATE);
     }
@@ -414,7 +554,10 @@ mod tests {
     #[test]
     fn alerts() {
         assert!(should_alert(false, false, true), "appears");
-        assert!(!should_alert(false, true, false), "gone, but waiting for it to appear");
+        assert!(
+            !should_alert(false, true, false),
+            "gone, but waiting for it to appear"
+        );
         assert!(should_alert(true, true, false), "disappears");
         assert!(!should_alert(true, false, true));
     }

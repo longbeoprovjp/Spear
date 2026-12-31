@@ -1,8 +1,26 @@
 diff --git a/src/widget.ts b/src/widget.ts
-index 462fc6e..7cc906c 100644
+index 32efcba..a7c2e1b 100644
 --- a/src/widget.ts
 +++ b/src/widget.ts
-@@ -103,6 +103,11 @@ export const initializeWidget = (
+@@ -19,6 +19,7 @@ import {
+ } from "matrix-widget-api";
+ 
+ import type { IWidgetApiRequest } from "matrix-widget-api";
++import { acceptOlderCallKeys, useWidgetTransports } from "./livekit/spearTransport";
+ import { LazyEventEmitter } from "./LazyEventEmitter";
+ import { getUrlParams } from "./UrlParams";
+ import { Config } from "./config/Config";
+@@ -52,6 +53,9 @@ export interface JoinCallData {
+   videoInput: string | null;
+ }
+ 
++// Spear: the embedded host sends soundboard and stream actions after join.
++export let widget: WidgetHelpers | null = null;
++
+ export interface WidgetHelpers {
+   api: WidgetApi;
+   lazyActions: LazyEventEmitter;
+@@ -105,6 +109,11 @@ export const initializeWidget = (
          ElementWidgetActions.JoinCall,
          ElementWidgetActions.HangupCall,
          ElementWidgetActions.DeviceMute,
@@ -14,3 +32,23 @@ index 462fc6e..7cc906c 100644
        ].forEach((action) => {
          api.on(`action:${action}`, (ev: CustomEvent<IWidgetApiRequest>) => {
            ev.preventDefault();
+@@ -199,6 +208,9 @@ export const initializeWidget = (
+         false,
+       );
+ 
++      useWidgetTransports(client, api);
++      acceptOlderCallKeys(client);
++
+       const clientPromise = async (): Promise<MatrixClient> => {
+         // Wait for the config file to be ready (we load very early on so it might not
+         // be otherwise)
+@@ -208,7 +220,8 @@ export const initializeWidget = (
+         return client;
+       };
+ 
+-      return { api, lazyActions, client: clientPromise() };
++      widget = { api, lazyActions, client: clientPromise() };
++      return widget;
+     } else {
+       if (import.meta.env.MODE !== "test")
+         logger.info("No widget API available");

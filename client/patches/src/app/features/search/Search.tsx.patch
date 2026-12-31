@@ -1,0 +1,21 @@
+diff --git a/src/app/features/search/Search.tsx b/src/app/features/search/Search.tsx
+index 4bdcb00..7d8c3d8 100644
+--- a/src/app/features/search/Search.tsx
++++ b/src/app/features/search/Search.tsx
+@@ -36,6 +36,7 @@ import React, {
+ } from 'react';
+ import { isKeyHotkey } from 'is-hotkey';
+ import { useAtom, useAtomValue } from 'jotai';
++import { isKeyFor } from '../../plugins/spear/keybinds';
+ import { useDirects, useOrphanSpaces, useRooms, useSpaces } from '../../state/hooks/roomList';
+ import { mDirectAtom } from '../../state/mDirectList';
+ import { allRoomsAtom } from '../../state/room-list/roomList';
+@@ -462,7 +463,7 @@ export function SearchModalRenderer() {
+     window,
+     useCallback(
+       (event) => {
+-        if (isKeyHotkey('mod+k', event)) {
++        if (isKeyFor('search', event)) {
+           event.preventDefault();
+           if (opened) {
+             setOpen(false);

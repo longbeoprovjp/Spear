@@ -1,0 +1,64 @@
+diff --git a/src/tile/SpotlightTile.tsx b/src/tile/SpotlightTile.tsx
+index 33b00f6..e8cab3d 100644
+--- a/src/tile/SpotlightTile.tsx
++++ b/src/tile/SpotlightTile.tsx
+@@ -35,6 +35,8 @@ import { Menu, MenuItem, Text } from "@vector-im/compound-web";
+ import FullScreenMaximiseIcon from "../icons/FullScreenMaximise.svg?react";
+ import FullScreenMinimiseIcon from "../icons/FullScreenMinimise.svg?react";
+ import { MediaView } from "./MediaView";
++import { StopWatchingButton, WatchStreamButton } from "./SpearWatchStream";
++import { useWatching } from "../livekit/spearWatchStreams";
+ import styles from "./SpotlightTile.module.css";
+ import { useInitial } from "../useInitial";
+ import { useMergedRefs } from "../useMergedRefs";
+@@ -163,8 +165,14 @@ const SpotlightRemoteScreenShareItem: FC<
+   SpotlightRemoteScreenShareItemProps
+ > = ({ vm, ...props }) => {
+   const videoEnabled = useBehavior(vm.videoEnabled$);
++  // Spear: show the avatar instead of a black picture until you watch
++  const watching = useWatching(props.video?.participantIdentity);
+   return (
+-    <SpotlightScreenShareItem vm={vm} videoEnabled={videoEnabled} {...props} />
++    <SpotlightScreenShareItem
++      vm={vm}
++      videoEnabled={videoEnabled && watching}
++      {...props}
++    />
+   );
+ };
+ 
+@@ -321,6 +329,7 @@ const ScreenShareVolumeButton: FC<ScreenShareVolumeButtonProps> = ({ vm }) => {
+   const { t } = useTranslation();
+ 
+   const audioEnabled = useBehavior(vm.audioEnabled$);
++  const watching = useWatching(useBehavior(vm.video$)?.participantIdentity); // Spear
+   const playbackMuted = useBehavior(vm.playbackMuted$);
+   const playbackVolume = useBehavior(vm.playbackVolume$);
+ 
+@@ -338,7 +347,8 @@ const ScreenShareVolumeButton: FC<ScreenShareVolumeButtonProps> = ({ vm }) => {
+   const onVolumeCommit = useCallback(() => vm.commitPlaybackVolume(), [vm]);
+ 
+   return (
+-    audioEnabled && (
++    audioEnabled &&
++    watching && (
+       <Menu
+         open={volumeMenuOpen}
+         onOpenChange={setVolumeMenuOpen}
+@@ -541,9 +551,15 @@ export const SpotlightTile: FC<Props> = ({
+         ))}
+       </div>
+ 
++      {visibleMedia?.type === "screen share" && !visibleMedia.local && (
++        <WatchStreamButton vm={visibleMedia} focusable={focusable} />
++      )}
+       <div className={styles.bottomRightButtons}>
+         {visibleMedia?.type === "screen share" && !visibleMedia.local && (
+-          <ScreenShareVolumeButton vm={visibleMedia} />
++          <>
++            <StopWatchingButton vm={visibleMedia} focusable={focusable} />
++            <ScreenShareVolumeButton vm={visibleMedia} />
++          </>
+         )}
+         {platform === "desktop" && (
+           <button

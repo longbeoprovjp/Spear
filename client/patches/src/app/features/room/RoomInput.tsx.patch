@@ -1,25 +1,58 @@
 diff --git a/src/app/features/room/RoomInput.tsx b/src/app/features/room/RoomInput.tsx
-index 4667542..c300e59 100644
+index 29848f2..063e69e 100644
 --- a/src/app/features/room/RoomInput.tsx
 +++ b/src/app/features/room/RoomInput.tsx
-@@ -55,6 +55,7 @@ import {
-   getMentions,
+@@ -40,6 +40,9 @@ import {
+   isEmptyEditor,
  } from '../../components/editor';
  import { EmojiBoard, EmojiBoardTab } from '../../components/emoji-board';
 +import { GifPicker } from './GifPicker';
++import { MediaMaker } from './MediaMaker';
++import { spearFilesAtom } from '../../state/spearFiles';
  import { UseStateProvider } from '../../components/UseStateProvider';
+ import { useTypingStatusUpdater } from '../../hooks/useTypingStatusUpdater';
  import {
-   TUploadContent,
-@@ -217,6 +218,8 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
-     const handlePaste = useFilePasteHandler(handleFiles);
-     const dropZoneVisible = useFileDropZone(fileDropContainerRef, handleFiles);
-     const [hideStickerBtn, setHideStickerBtn] = useState(document.body.clientWidth < 500);
+@@ -131,7 +134,7 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
+     const { uploadItems, addUploadItems, removeUploadItem, updateUploadMetadata, dropUploads } =
+       useUploadItems(threadId);
+     useEffect(() => setUploadBoard(true), [uploadItems]); // open upload board so items start uploading in UploadCard
+-    const { pickFile, handlePaste, dropZoneVisible } = useUploadItemPicker(
++    const { handleFiles, pickFile, handlePaste, dropZoneVisible } = useUploadItemPicker(
+       fileDropContainerRef,
+       addUploadItems
+     );
+@@ -150,6 +153,16 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
+     const [hideStickerBtn, setHideStickerBtn] = useState(
+       threadId || document.body.clientWidth < 500
+     );
 +    // Spear: GIF picker anchor
 +    const [gifAnchor, setGifAnchor] = useState<DOMRect>();
++    const [makerOpen, setMakerOpen] = useState(false);
++    // Spear: a GIF made from a message in this chat
++    const [spearFiles, setSpearFiles] = useAtom(spearFilesAtom);
++    useEffect(() => {
++      if (spearFiles?.composerId !== composerId) return;
++      setSpearFiles(undefined);
++      handleFiles(spearFiles.files);
++    }, [spearFiles, setSpearFiles, composerId, handleFiles]);
  
      const isComposing = useComposingCheck();
  
-@@ -602,6 +605,36 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
+@@ -252,6 +265,13 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
+ 
+     return (
+       <div ref={ref}>
++        {makerOpen && (
++          <MediaMaker
++            rooms={imagePackRooms}
++            onFile={(file) => handleFiles([file])}
++            requestClose={() => setMakerOpen(false)}
++          />
++        )}
+         {uploadItems.length > 0 && (
+           <UploadBoard
+             header={
+@@ -387,6 +407,37 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
                >
                  <Icon src={toolbar ? Icons.AlphabetUnderline : Icons.Alphabet} />
                </IconButton>
@@ -33,7 +66,8 @@ index 4667542..c300e59 100644
 +                  <GifPicker
 +                    imagePackRooms={imagePackRooms}
 +                    onGifFile={(file) => handleFiles([file])}
-+                    onSavedSelect={handleStickerSelect}
++                    onSavedSelect={sendSticker}
++                    onCreate={() => setMakerOpen(true)}
 +                    requestClose={() => setGifAnchor(undefined)}
 +                  />
 +                }

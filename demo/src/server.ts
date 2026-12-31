@@ -315,7 +315,10 @@ export class DemoServer {
     return {
       'm.joined_member_count': joined.length,
       'm.invited_member_count': this.members(r, 'invite').length,
-      'm.heroes': [...joined, ...this.members(r, 'invite')].filter((u) => u !== ME).slice(0, 5),
+      // Like a real server: only rooms without a name are described by who's in them.
+      ...(r.state.get(sk('m.room.name', ''))?.content.name
+        ? {}
+        : { 'm.heroes': [...joined, ...this.members(r, 'invite')].filter((u) => u !== ME).slice(0, 5) }),
     };
   }
 
