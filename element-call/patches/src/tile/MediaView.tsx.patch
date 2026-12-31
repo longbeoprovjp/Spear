@@ -1,16 +1,16 @@
 diff --git a/src/tile/MediaView.tsx b/src/tile/MediaView.tsx
-index 6ff97f7..9a2c812 100644
+index c49e620..8d21fa6 100644
 --- a/src/tile/MediaView.tsx
 +++ b/src/tile/MediaView.tsx
-@@ -31,6 +31,7 @@ import {
- import { type ReactionOption } from "../reactions";
- import { ReactionIndicator } from "../reactions/ReactionIndicator";
- import { RTCConnectionStats } from "../RTCConnectionStats";
+@@ -35,6 +35,7 @@ import { RTCConnectionStats } from "../RTCConnectionStats";
+ import videoPlaceholder from "../graphics/video-placeholder.gif";
+ import { autoVideoFit } from "../utils/videoFit";
+ import { type Transport } from "matrix-js-sdk/lib/matrixrtc";
 +import { SpearStreamStats } from "./SpearStreamStats";
  
  interface Props extends ComponentProps<typeof animated.div> {
    className?: string;
-@@ -148,6 +149,8 @@ export const MediaView: FC<Props> = ({
+@@ -214,6 +215,8 @@ export const MediaView: FC<Props> = ({
            />
          )}
        </div>

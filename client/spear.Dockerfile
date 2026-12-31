@@ -19,7 +19,7 @@ COPY --from=sources /src/element-call/package.json /src/element-call/pnpm-lock.y
 RUN pnpm install --frozen-lockfile --ignore-pnpmfile
 COPY --from=sources /src/element-call/ ./
 ENV NODE_OPTIONS=--max-old-space-size=6144
-RUN pnpm run build:embedded
+RUN pnpm run build:embedded --sourcemap=false
 
 ## Cinny
 FROM node:24.13.1-alpine AS cinny
@@ -32,11 +32,13 @@ COPY --from=sources /src/client/ ./
 RUN rm -rf node_modules/@element-hq/element-call-embedded/dist
 COPY --from=element-call /src/dist node_modules/@element-hq/element-call-embedded/dist
 ENV NODE_OPTIONS=--max_old_space_size=4096
-RUN npm run build
+RUN npm run build -- --sourcemap=false
 
 ## Serve
 FROM nginx:1.31.11-alpine
 COPY --from=cinny /src/dist /app
 COPY --from=cinny /src/docker-nginx.conf /etc/nginx/conf.d/default.conf
-RUN rm -rf /usr/share/nginx/html \
+# Two workers are enough to serve static files for a small Spear instance.
+RUN sed -i 's/^worker_processes  auto;/worker_processes  2;/' /etc/nginx/nginx.conf \
+  && rm -rf /usr/share/nginx/html \
   && ln -s /app /usr/share/nginx/html

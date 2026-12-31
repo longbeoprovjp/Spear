@@ -1,0 +1,85 @@
+diff --git a/src/state/VolumeControls.ts b/src/state/VolumeControls.ts
+index beb7ae0..2bce8e9 100644
+--- a/src/state/VolumeControls.ts
++++ b/src/state/VolumeControls.ts
+@@ -5,7 +5,16 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
+ Please see LICENSE in the repository root for full details.
+ */
+ 
+-import { combineLatest, map, merge, of, Subject, switchMap } from "rxjs";
++import {
++  combineLatest,
++  EMPTY,
++  map,
++  merge,
++  type Observable,
++  of,
++  Subject,
++  switchMap,
++} from "rxjs";
+ 
+ import { type Behavior } from "./Behavior";
+ import { type ObservableScope } from "./ObservableScope";
+@@ -28,6 +37,12 @@ export interface VolumeControls {
+   commitPlaybackVolume: () => void;
+ }
+ 
++/** Spear: a volume that is kept after the call, and can change elsewhere. */
++export interface SavedVolume {
++  value$: Observable<number>;
++  save: (volume: number) => void;
++}
++
+ interface VolumeControlsInputs {
+   pretendToBeDisconnected$: Behavior<boolean>;
+   /**
+@@ -35,6 +50,7 @@ interface VolumeControlsInputs {
+    * requested volume.
+    */
+   sink$: Behavior<(volume: number) => void>;
++  saved?: SavedVolume;
+ }
+ 
+ /**
+@@ -43,14 +59,16 @@ interface VolumeControlsInputs {
+  */
+ export function createVolumeControls(
+   scope: ObservableScope,
+-  { pretendToBeDisconnected$, sink$ }: VolumeControlsInputs,
++  { pretendToBeDisconnected$, sink$, saved }: VolumeControlsInputs,
+ ): VolumeControls {
+   const toggleMuted$ = new Subject<"toggle mute">();
+   const adjustVolume$ = new Subject<number>();
+   const commitVolume$ = new Subject<"commit">();
++  const savedVolume$ =
++    saved?.value$.pipe(map((volume) => ({ saved: volume }))) ?? EMPTY;
+ 
+   const playbackVolume$ = scope.behavior<number>(
+-    merge(toggleMuted$, adjustVolume$, commitVolume$).pipe(
++    merge(toggleMuted$, adjustVolume$, commitVolume$, savedVolume$).pipe(
+       accumulate({ volume: 1, committedVolume: 1 }, (state, event) => {
+         switch (event) {
+           case "toggle mute":
+@@ -68,6 +86,11 @@ export function createVolumeControls(
+                 state.volume === 0 ? state.committedVolume : state.volume,
+             };
+           default:
++            if (typeof event === "object")
++              return {
++                volume: event.saved,
++                committedVolume: event.saved || state.committedVolume,
++              };
+             // Volume adjustment
+             return { ...state, volume: event };
+         }
+@@ -96,6 +119,9 @@ export function createVolumeControls(
+     ),
+     togglePlaybackMuted: () => toggleMuted$.next("toggle mute"),
+     adjustPlaybackVolume: (value: number) => adjustVolume$.next(value),
+-    commitPlaybackVolume: () => commitVolume$.next("commit"),
++    commitPlaybackVolume: (): void => {
++      commitVolume$.next("commit");
++      saved?.save(playbackVolume$.value);
++    },
+   };
+ }

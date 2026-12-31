@@ -1,8 +1,8 @@
 diff --git a/src/app/hooks/usePowerLevelTags.ts b/src/app/hooks/usePowerLevelTags.ts
-index 0a6cca5..2656ee8 100644
+index 78b551e..a290295 100644
 --- a/src/app/hooks/usePowerLevelTags.ts
 +++ b/src/app/hooks/usePowerLevelTags.ts
-@@ -46,8 +46,9 @@ export const getUsedPowers = (powerLevels: IPowerLevels): Set<number> => {
+@@ -57,8 +57,9 @@ export const getUsedPowers = (powerLevels: IPowerLevels): Set<number> => {
  };
  
  const DEFAULT_TAGS: PowerLevelTags = {

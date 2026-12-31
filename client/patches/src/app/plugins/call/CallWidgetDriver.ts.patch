@@ -1,0 +1,15 @@
+diff --git a/src/app/plugins/call/CallWidgetDriver.ts b/src/app/plugins/call/CallWidgetDriver.ts
+index ba640f1..5054152 100644
+--- a/src/app/plugins/call/CallWidgetDriver.ts
++++ b/src/app/plugins/call/CallWidgetDriver.ts
+@@ -134,7 +134,9 @@ export class CallWidgetDriver extends WidgetDriver {
+     }
+ 
+     let encContent: object | undefined;
+-    if (this.ct.encryptedRooms.read.has(roomId)) {
++    // Spear: a raised hand is a reaction. Send it unencrypted, as in the chat: the server counts every
++    // encrypted event as a new message, so a hand marked the room unread for everyone.
++    if (eventType !== MessageEvent.Reaction && this.ct.encryptedRooms.read.has(roomId)) {
+       await ensureEncryptionSession(this.ct, roomId);
+ 
+       const encStr = await this.ct.machine.roomEncryption.encryptMessageEvent(

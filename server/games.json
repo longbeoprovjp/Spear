@@ -1,4 +1,4 @@
 {
-  "_comment": "Game servers members can start from the Games page. Starts empty: add games with server/add-game.sh <template> (see documentation/games.md). spear-api runs exactly these images with these settings, nothing else. Values starting with $ come from server/games.env. {host} in 'join' and 'copy' becomes SPEAR_HOST, {$VAR} the value of VAR.",
+  "_comment": "Game servers members can start from the Games page. Starts empty: describe a game in server/game-templates/ and add it with server/add-game.sh <id> (see documentation/games.md). spear-api runs exactly these images with these settings, nothing else. Values starting with $ come from server/games.env. {host} in 'join' and 'copy' becomes SPEAR_HOST, {$VAR} the value of VAR.",
   "games": []
 }

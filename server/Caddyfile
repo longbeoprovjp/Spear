@@ -87,6 +87,12 @@
 		header Content-Type application/json
 		respond `{"m.server":"{$SPEAR_HOST}:443"}`
 	}
+	# Digital Asset Links: the Android app (package io.spear.app) may show this site full screen,
+	# without a browser bar. SPEAR_ANDROID_CERT empty = an empty list, so no app is trusted.
+	handle /.well-known/assetlinks.json {
+		header Content-Type application/json
+		respond `[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"io.spear.app","sha256_cert_fingerprints":["{$SPEAR_ANDROID_CERT}"]}}]`
+	}
 
 	# Bot protection: per-IP limits on the endpoints that check a password or an invite code.
 	# continuwuity has no login rate limiting of its own. {remote_host} is the visitor's real IP

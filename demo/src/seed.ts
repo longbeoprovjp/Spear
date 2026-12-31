@@ -38,7 +38,7 @@ export function seed(s: DemoServer): void {
   // Weekend Crew: the space everyone is in.
   const crew = s.createRoom(A, { name: 'Weekend Crew', topic: 'Game nights, trips and pictures', space: true, ts: t0, members: crewMembers, alias: 'weekend-crew', public: true });
   const general = s.createRoom(A, { name: 'general', topic: 'Say hi! Everyone starts here.', alias: 'general', ts: t0 + 1000, members: crewMembers, public: true });
-  const games = s.createRoom(A, { name: 'games', topic: 'Game nights, and the server bot says when a game server is up.', alias: 'games', ts: t0 + 2000, members: [...crewMembers, uid('spearbot')], public: true });
+  const games = s.createRoom(A, { name: 'games', topic: 'Game nights: what we play and when', alias: 'games', ts: t0 + 2000, members: crewMembers, public: true });
   const clips = s.createRoom(A, { name: 'clips', topic: 'Best moments from game night', ts: t0 + 3000, members: crewMembers });
   const trips = s.createRoom(A, { name: 'trips', topic: 'Planning the next trip', ts: t0 + 4000, members: crewMembers });
   const music = s.createRoom(A, { name: 'music', topic: "Share what you're listening to", ts: t0 + 5000, members: crewMembers });
@@ -78,8 +78,8 @@ export function seed(s: DemoServer): void {
     s.sendEvent(room, uid(who), 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: event, key } }, ts + 5000);
 
   say(general, 'bob', 'Anyone up for game night on Friday?');
-  say(general, 'carol', 'Yes! Valheim again? We never finished the swamp.');
-  say(general, 'dave', "I'm in, I'll start the server from the Games page around 8");
+  say(general, 'carol', 'Yes! Codenames again? I want a rematch.');
+  say(general, 'dave', "I'm in, I'll open it from the Games page around 8");
   const sunset = pic(general, 'erin', 'sunset.jpg', 'sunset.jpg', 960, 600);
   say(general, 'erin', 'Sunset from the hike today 🌄');
   [['alice', '🔥'], ['bob', '🔥'], ['carol', '😍'], ['dave', '🔥']].forEach(([w, k]) => react(general, w, sunset, k));
@@ -89,17 +89,16 @@ export function seed(s: DemoServer): void {
   });
   say(general, 'alice', 'Adding it to the trips channel, we should all go before it gets cold');
   say(general, 'carol', 'Count me in 🙌');
-  say(general, 'dave', 'Valheim server is up, password is on the Games page 🎮');
+  say(general, 'dave', 'Room is open, press Play together in the call 🎮');
   say(general, 'bob', 'Joining Hangout in 5');
   say(general, 'carol', 'Same, grabbing snacks first 🍿');
   const lastGeneral = say(general, 'alice', 'See you all in there!');
 
   ts = ago(300);
   say(games, 'dave', 'What should we play this weekend?');
-  say(games, 'bob', 'Terraria, I want to finish the hardmode bosses');
-  say(games, 'spearbot', '🟢 Valheim server is online. Join: spear.demo:2456');
+  say(games, 'bob', 'Codenames first, then chess');
   say(games, 'carol', "Let's go!");
-  const lastGames = say(games, 'erin', 'Bringing the mead 🍺');
+  const lastGames = say(games, 'erin', 'Bringing snacks 🍿');
 
   ts = ago(600);
   pic(clips, 'carol', 'night.jpg', 'Night sky', 960, 600);
@@ -141,7 +140,7 @@ export function seed(s: DemoServer): void {
 
   ts = ago(12);
   say(dm, 'bob', 'Hey, welcome to the server! 👋');
-  say(dm, 'bob', "Hangout is where we talk, and the Games page starts the servers. Say hi in general!");
+  say(dm, 'bob', "Hangout is where we talk, and the Games page has things to play. Say hi in general!");
 
   // Where the visitor has read up to (the welcome DM stays unread): clips and trips have unread messages, like a real day.
   [

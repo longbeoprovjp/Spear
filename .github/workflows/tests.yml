@@ -1,0 +1,79 @@
+# Runs the tests on every pull request and on main. It needs no secrets and can only read the code.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: rust:1.99.1-slim-bookworm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup component add rustfmt
+      - run: cargo fmt --check
+        working-directory: api
+      - run: cargo test
+        working-directory: api
+
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.13.1
+      - name: Apply our patches to Cinny
+        run: sh scripts/fork.sh prepare client
+      - run: npm ci
+        working-directory: .forks/client
+      - run: npm test
+        working-directory: .forks/client
+      - run: npm run typecheck
+        working-directory: .forks/client
+
+  call:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Apply our patches to Element Call
+        run: sh scripts/fork.sh prepare element-call
+      - run: corepack enable && pnpm install --frozen-lockfile --ignore-pnpmfile
+        working-directory: .forks/element-call
+      # Without the Storybook tests, which need a browser. App.test.ts loads the whole app, too slow for the 5 s default.
+      - run: pnpm exec vitest run --project=unit --testTimeout=30000
+        working-directory: .forks/element-call
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Shell scripts parse
+        run: git ls-files '*.sh' | while read -r f; do bash -n "$f" || exit 1; done
+      - name: Python tests
+        run: python3 -m unittest discover -s server/tests

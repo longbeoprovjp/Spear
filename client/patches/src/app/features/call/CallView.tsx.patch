@@ -1,14 +1,13 @@
 diff --git a/src/app/features/call/CallView.tsx b/src/app/features/call/CallView.tsx
-index 1fb9765..4415958 100644
+index a0c5ade..b7a567d 100644
 --- a/src/app/features/call/CallView.tsx
 +++ b/src/app/features/call/CallView.tsx
-@@ -9,7 +9,12 @@ import { useRoomCreators } from '../../hooks/useRoomCreators';
+@@ -17,7 +17,11 @@ import { useRoom } from '../../hooks/useRoom';
+ import { useRoomCreators } from '../../hooks/useRoomCreators';
  import { useRoomPermissions } from '../../hooks/useRoomPermissions';
- import { useMatrixClient } from '../../hooks/useMatrixClient';
  import { StateEvent } from '../../../types/matrix/room';
 -import { useCallMembers, useCallSession } from '../../hooks/useCall';
 +import {
-+  countCallPeople,
 +  oneCallMemberPerPerson,
 +  useCallMembers,
 +  useCallSession,
@@ -16,16 +15,10 @@ index 1fb9765..4415958 100644
  import { CallMemberRenderer } from './CallMemberCard';
  import * as css from './styles.css';
  import { CallControls } from './CallControls';
-@@ -109,12 +114,12 @@ function CallPrescreen() {
-               </Box>
-               <Badge variant="Critical" fill="Solid" size="400">
-                 <Text as="span" size="L400" truncate>
--                  {callMembers.length} Live
-+                  {countCallPeople(callMembers)} Live
-                 </Text>
-               </Badge>
+@@ -125,7 +129,7 @@ function CallPrescreen() {
              </Header>
            )}
+           <CameraPreview />
 -          <CallMemberRenderer members={callMembers} />
 +          <CallMemberRenderer members={oneCallMemberPerPerson(callMembers)} />
            <PrescreenControls canJoin={canJoin} />

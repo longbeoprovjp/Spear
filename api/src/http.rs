@@ -25,7 +25,13 @@ impl Response {
     }
 }
 
-async fn send<S>(stream: S, method: Method, path: &str, headers: &[(&str, &str)], body: Option<Vec<u8>>) -> Result<Response, Error>
+async fn send<S>(
+    stream: S,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<Vec<u8>>,
+) -> Result<Response, Error>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -34,7 +40,10 @@ where
         let _ = conn.await;
     });
 
-    let mut req = Request::builder().method(method).uri(path).header("host", "localhost");
+    let mut req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", "localhost");
     for (k, v) in headers {
         req = req.header(*k, *v);
     }
@@ -50,13 +59,30 @@ where
 }
 
 /// Request to the Docker Engine API over its unix socket.
-pub async fn docker(sock: &str, method: Method, path: &str, body: Option<serde_json::Value>) -> Result<Response, Error> {
+pub async fn docker(
+    sock: &str,
+    method: Method,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Result<Response, Error> {
     let stream = UnixStream::connect(sock).await?;
-    send(stream, method, path, &[], body.map(|b| b.to_string().into_bytes())).await
+    send(
+        stream,
+        method,
+        path,
+        &[],
+        body.map(|b| b.to_string().into_bytes()),
+    )
+    .await
 }
 
 /// Request to a plain-HTTP service on host:port (continuwuity on localhost).
-pub async fn local(addr: &str, method: Method, path: &str, headers: &[(&str, &str)]) -> Result<Response, Error> {
+pub async fn local(
+    addr: &str,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> Result<Response, Error> {
     let stream = TcpStream::connect(addr).await?;
     send(stream, method, path, headers, None).await
 }

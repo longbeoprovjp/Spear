@@ -3,7 +3,7 @@
 import React, { ReactNode } from 'react';
 import { ContainerColor } from 'folds';
 import { AvatarPresence, PresenceBadge } from './Presence';
-import { Presence, useUserPresence } from '../../hooks/useUserPresence';
+import { useUserPresence } from '../../hooks/useUserPresence';
 
 type MemberPresenceProps = {
   userId: string;
@@ -19,8 +19,7 @@ export function MemberPresence({ userId, variant, size = '200', children }: Memb
       variant={variant}
       badge={
         <PresenceBadge
-          presence={presence?.presence ?? Presence.Offline}
-          status={presence?.status}
+          presence={presence?.presence ?? 'offline'}
           size={size}
         />
       }

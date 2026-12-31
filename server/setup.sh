@@ -18,8 +18,6 @@ LIVEKIT_API_KEY=spear$(openssl rand -hex 4)
 LIVEKIT_API_SECRET=$(openssl rand -hex 32)
 # Group that owns the Docker socket, so spear-api can start game servers.
 DOCKER_GID=$(stat -c %g /var/run/docker.sock 2>/dev/null || echo 999)
-# Set to TRUE to accept the Minecraft EULA (https://aka.ms/MinecraftEULA) and allow Minecraft.
-SPEAR_MINECRAFT_EULA=
 EOF
 chmod 600 .env
 

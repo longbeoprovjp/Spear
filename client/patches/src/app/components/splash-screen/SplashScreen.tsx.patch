@@ -1,13 +1,16 @@
 diff --git a/src/app/components/splash-screen/SplashScreen.tsx b/src/app/components/splash-screen/SplashScreen.tsx
-index 27adadb..b45dafb 100644
+index e636ab7..5121d2c 100644
 --- a/src/app/components/splash-screen/SplashScreen.tsx
 +++ b/src/app/components/splash-screen/SplashScreen.tsx
-@@ -21,7 +21,7 @@ export function SplashScreen({ children }: SplashScreenProps) {
-         justifyContent="Center"
-       >
-         <Text size="H2" align="Center">
--          Cinny
-+          Spear
-         </Text>
-       </Box>
-     </Box>
+@@ -26,9 +26,9 @@ export function SplashScreen({ footer, children }: SplashScreenProps) {
+     >
+       {children || (
+         <Box grow="Yes" direction="Column" alignItems="Center" justifyContent="Center" gap="400">
+-          <img className={css.SplashLogo} src={CinnySVG} alt="Cinny Logo" />
++          <img className={css.SplashLogo} src={CinnySVG} alt="Spear logo" />
+           <Text size="H2" align="Center">
+-            Cinny
++            Spear
+           </Text>
+         </Box>
+       )}

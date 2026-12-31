@@ -1,0 +1,13 @@
+diff --git a/src/app/components/image-pack-view/ImagePackContent.tsx b/src/app/components/image-pack-view/ImagePackContent.tsx
+index 46ae36a..205dae1 100644
+--- a/src/app/components/image-pack-view/ImagePackContent.tsx
++++ b/src/app/components/image-pack-view/ImagePackContent.tsx
+@@ -131,7 +131,7 @@ export const ImagePackContent = as<'div', ImagePackContentProps>(
+           info: getImageInfo(imgEl, data.file),
+         };
+         const image = PackImageReader.fromPackImage(
+-          getFileNameWithoutExt(data.file.name),
++          getFileNameWithoutExt((data.file instanceof File ? data.file.name : 'image')),
+           packImage
+         );
+         if (!image) return;

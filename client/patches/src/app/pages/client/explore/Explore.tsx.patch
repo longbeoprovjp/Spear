@@ -1,8 +1,8 @@
 diff --git a/src/app/pages/client/explore/Explore.tsx b/src/app/pages/client/explore/Explore.tsx
-index dae8316..f93c1f1 100644
+index 9d1340a..3491b6a 100644
 --- a/src/app/pages/client/explore/Explore.tsx
 +++ b/src/app/pages/client/explore/Explore.tsx
-@@ -166,6 +166,10 @@ export function Explore() {
+@@ -194,6 +194,10 @@ export function Explore() {
  
    const featuredSelected = useExploreFeaturedSelected();
    const selectedServer = useExploreServer();
@@ -13,7 +13,7 @@ index dae8316..f93c1f1 100644
  
    return (
      <PageNav>
-@@ -182,22 +186,24 @@ export function Explore() {
+@@ -210,22 +214,24 @@ export function Explore() {
        <PageNavContent>
          <Box direction="Column" gap="300">
            <NavCategory>
@@ -53,7 +53,7 @@ index dae8316..f93c1f1 100644
              {userServer && (
                <NavItem
                  variant="Background"
-@@ -216,7 +222,8 @@ export function Explore() {
+@@ -244,7 +250,8 @@ export function Explore() {
                        </Avatar>
                        <Box as="span" grow="Yes">
                          <Text as="span" size="Inherit" truncate>

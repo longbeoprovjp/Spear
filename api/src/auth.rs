@@ -31,7 +31,12 @@ impl Auth {
             .filter(|s| s.starts_with('@'))
             .map(String::from)
             .collect();
-        Self { matrix_addr, host, admins, sessions: Mutex::new(HashMap::new()) }
+        Self {
+            matrix_addr,
+            host,
+            admins,
+            sessions: Mutex::new(HashMap::new()),
+        }
     }
 
     /// The Matrix ids in SPEAR_ADMINS.
@@ -60,15 +65,34 @@ impl Auth {
         }
 
         let auth = format!("Bearer {token}");
-        let res = http::local(&self.matrix_addr, Method::GET, "/_matrix/client/v3/account/whoami", &[("authorization", &auth)])
-            .await
-            .map_err(|e| err(StatusCode::BAD_GATEWAY, &format!("chat server unreachable: {e}")))?;
+        let res = http::local(
+            &self.matrix_addr,
+            Method::GET,
+            "/_matrix/client/v3/account/whoami",
+            &[("authorization", &auth)],
+        )
+        .await
+        .map_err(|e| {
+            err(
+                StatusCode::BAD_GATEWAY,
+                &format!("chat server unreachable: {e}"),
+            )
+        })?;
         if !res.ok() {
-            return Err(err(StatusCode::UNAUTHORIZED, "session expired; sign in again"));
+            return Err(err(
+                StatusCode::UNAUTHORIZED,
+                "session expired; sign in again",
+            ));
         }
-        let user = res.json()["user_id"].as_str().unwrap_or_default().to_string();
+        let user = res.json()["user_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
         if !user.ends_with(&format!(":{}", self.host)) {
-            return Err(err(StatusCode::FORBIDDEN, "only accounts on this server can use this"));
+            return Err(err(
+                StatusCode::FORBIDDEN,
+                "only accounts on this server can use this",
+            ));
         }
 
         let mut sessions = self.sessions.lock().await;

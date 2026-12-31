@@ -1,3 +1,6 @@
+import { ClientContext as MatrixClient } from '../../../client/context';
+import { request, enc, putState } from '../../plugins/spear/matrix';
+import { getMxIdServer } from '../../utils/matrix';
 // Spear: the server's "general" chat, the one room everyone starts in. Nobody is joined to other
 // rooms automatically any more: people find public rooms in Explore Community (View, then Join).
 // New accounts join #general:<server> through the chat server's auto-join list (SPEAR_AUTO_JOIN,
@@ -11,10 +14,10 @@
 // Explore. It isn't encrypted (the bot doesn't do encryption) and can be previewed before joining.
 // It also renames the chat server's "<domain> Admin Room" to "Admin room". Home lists general first.
 import { useEffect, useRef } from 'react';
-import { ClientEvent, EventType, MatrixClient, Preset, SyncState, Visibility } from 'matrix-js-sdk';
-import { useMatrixClient } from '../../hooks/useMatrixClient';
+import { useClient } from '../../hooks/useClient';
 import { findAdminRoom } from '../../plugins/spear/invites';
 import { removeServerAddedFlag } from '../../plugins/spear/profile';
+import { createVoiceRoomPowerLevelsOverride } from '../../components/create-room';
 
 export const generalAlias = (domain: string) => `#general:${domain}`;
 export const gamesAlias = (domain: string) => `#games:${domain}`;
@@ -30,26 +33,28 @@ async function ensureRoom(
   room: { name: string; topic: string; encrypted: boolean }
 ): Promise<boolean> {
   try {
-    await mx.getRoomIdForAlias(alias);
+    await request(mx, 'GET', '/directory/room/' + enc(alias));
     return true; // already there
   } catch {
     // not there yet
   }
   try {
-    const dir = await mx.publicRooms({ limit: 500 });
+    const dir = await request<{chunk: {room_id: string; name?: string; room_type?: string}[]}>(mx, 'GET', '/publicRooms?limit=500');
     const existing = dir.chunk.find(
       (r) => r.name?.trim().toLowerCase() === room.name && r.room_type !== 'm.space'
     );
     if (existing) {
-      await mx.createAlias(alias, existing.room_id);
-      await mx.sendStateEvent(existing.room_id, EventType.RoomCanonicalAlias, { alias }, '');
+      await request(mx, 'PUT', '/directory/room/' + enc(alias), { room_id: existing.room_id });
+      await putState(mx, existing.room_id, 'm.room.canonical_alias', { alias }, '');
       return true;
     }
-    await mx.createRoom({
+    await request(mx, 'POST', '/createRoom', {
       name: room.name,
       topic: room.topic,
-      preset: Preset.PublicChat,
-      visibility: Visibility.Public,
+      preset: 'public_chat',
+      visibility: 'public',
+      // Members may start or join calls here (see createRoom in create-room/utils.ts).
+      power_level_content_override: createVoiceRoomPowerLevelsOverride(),
       room_alias_name: alias.slice(1).split(':')[0],
       initial_state: room.encrypted
         ? [{ type: 'm.room.encryption', state_key: '', content: { algorithm: 'm.megolm.v1.aes-sha2' } }]
@@ -62,21 +67,21 @@ async function ensureRoom(
 }
 
 export function SpearGeneralRoom() {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const done = useRef(false);
 
   useEffect(() => {
     const ensure = async () => {
-      if (done.current || !mx.isInitialSyncComplete()) return;
+      if (done.current || !mx.sync.observable.read?.[1]) return;
       done.current = true;
-      const domain = mx.getDomain();
+      const domain = getMxIdServer(mx.session.userId);
       if (!domain) return;
       const adminRoom = await findAdminRoom(mx);
       if (!adminRoom) return; // only admins set things up
 
       // The chat server names its admin room "<domain> Admin Room"; keep the domain out of sight.
-      if (adminRoom.name.includes(domain)) {
-        await mx.setRoomName(adminRoom.roomId, 'Admin room').catch(() => undefined);
+      if (adminRoom.name?.includes(domain)) {
+        await putState(mx, adminRoom.roomId, 'm.room.name', {name:'Admin room'}).catch(() => undefined);
       }
 
       const general = await ensureRoom(mx, generalAlias(domain), {
@@ -94,15 +99,8 @@ export function SpearGeneralRoom() {
     };
 
     ensure();
-    const onSync = (state: SyncState) => {
-      if (state === SyncState.Prepared || state === SyncState.Syncing) ensure();
-      // Strip the flag the server used to append to new accounts' names (once per account).
-      if (state === SyncState.Prepared) removeServerAddedFlag(mx);
-    };
-    mx.on(ClientEvent.Sync, onSync);
-    return () => {
-      mx.removeListener(ClientEvent.Sync, onSync);
-    };
+    removeServerAddedFlag(mx).catch(console.error);
+    return mx.sync.observable.subscribe(() => { ensure(); });
   }, [mx]);
 
   return null;

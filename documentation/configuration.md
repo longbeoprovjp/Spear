@@ -22,11 +22,11 @@ All settings live in `server/.env` (mode 600, never committed). After changing o
 | `SPEAR_KLIPY_KEY` | spear-api | GIF search key from [KLIPY](https://partner.klipy.com/api-keys); empty = GIF search off |
 | `SPEAR_RELAY_REPORT_KEY` | spear-api | Key the relay VPS uses to send its SSH and WireGuard report to the Security page (`relay/install-relay-report.sh`); empty = off |
 | `SPEAR_PRESENCE_OFFLINE` | continuwuity | Seconds without contact before someone's presence dot turns grey (default 180) |
-| `DOCKER_GID` | spear-api | Group ID of the Docker socket, so spear-api can start game servers |
 | `SPEAR_VAPID_PUBLIC` | Caddy | Web Push public key the app subscribes with; empty = push notifications off (see [Push notifications](operations.md#push-notifications)) |
 | `SPEAR_STEAMBOT_TOKEN` | spear-api | Access token of the bot account; empty = Bots page off |
-| `SPEAR_WATCHBOT_TOKEN` | spear-api | Access token of a server-admin bot account that deletes empty Watch Together rooms (see [Watch Together cleanup](operations.md#watch-together-cleanup)); empty = rooms are kept |
+| `DOCKER_GID` | spear-api | Group ID of the Docker socket, so spear-api can start game servers |
 | `SPEAR_GAMES_ROOM` | spear-api | Room address where the bot posts when a game server comes online or goes offline. Unset = `#games:<SPEAR_HOST>`, the games room the web app sets up for the first admin; empty = off (needs `SPEAR_STEAMBOT_TOKEN`) |
+| `SPEAR_WATCHBOT_TOKEN` | spear-api | Access token of a server-admin bot account that deletes empty Watch Together rooms (see [Watch Together cleanup](operations.md#watch-together-cleanup)); empty = rooms are kept |
 | `SPEAR_STEAM_KEY` | spear-api | [Steam Web API key](https://steamcommunity.com/dev/apikey); empty = Steam bot off |
 | `BACKUP_OFFSITE_DEST` | offsite-backup.sh | `user@host` that receives encrypted backups |
 | `BACKUP_AGE_RECIPIENT` | offsite-backup.sh | age public key (`age1…`) backups are encrypted to; the private key stays off the server |
@@ -36,10 +36,4 @@ All settings live in `server/.env` (mode 600, never committed). After changing o
 
 Game passwords and licence acceptance live in a separate file, `server/games.env`, written by
 `server/add-game.sh` (see [Adding a game](games.md)). Values in [`games.json`](../server/games.json) that start with
-`$` are read from it. For the included templates:
-
-| Variable | Game | Meaning |
-|---|---|---|
-| `SPEAR_MINECRAFT_EULA` | Minecraft | `TRUE` once an admin accepts the [Minecraft EULA](https://aka.ms/MinecraftEULA) |
-| `SPEAR_VALHEIM_PASSWORD` | Valheim | Join password (5+ characters, not part of the server name); shown to signed-in members |
-| `SPEAR_TERRARIA_PASSWORD` | Terraria | Join password; shown to signed-in members |
+`$` are read from it.

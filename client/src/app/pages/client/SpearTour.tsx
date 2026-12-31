@@ -6,6 +6,7 @@ import { driver, DriveStep } from 'driver.js';
 import 'driver.js/dist/driver.css';
 import './SpearTour.css';
 import { Box, Button, color, config, Text } from 'folds';
+import { useCardsHidden } from '../../hooks/useCardsHidden';
 
 const KEY = 'spear-tour';
 const START = 'spear-tour-start';
@@ -110,6 +111,7 @@ function runTour() {
 }
 
 export function SpearTour() {
+  const hidden = useCardsHidden();
   const [offer, setOffer] = useState(false);
 
   const start = useCallback(() => {
@@ -132,17 +134,24 @@ export function SpearTour() {
   }, [start]);
 
   useEffect(() => {
-    if (!shouldOffer()) return undefined;
+    // Not over a call or a game; afterwards it looks for a good moment again.
+    if (hidden) setOffer(false);
+    if (hidden || !shouldOffer()) return undefined;
     // On a phone the left bar is hidden while a chat is open: wait until it's back.
     const timer = window.setInterval(() => {
+      // Started from Settings in the meantime.
+      if (!shouldOffer()) {
+        window.clearInterval(timer);
+        return;
+      }
       if (!visible('home') || document.querySelector('[role="dialog"]')) return;
       window.clearInterval(timer);
       setOffer(true);
     }, OFFER_AFTER_MS);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [hidden]);
 
-  if (!offer) return null;
+  if (!offer || hidden) return null;
   return (
     <Box
       as="section"
@@ -152,7 +161,8 @@ export function SpearTour() {
       style={{
         position: 'fixed',
         right: config.space.S400,
-        bottom: `calc(${config.space.S400} + env(safe-area-inset-bottom))`,
+        // Above the message box: its Send button is in this corner.
+        bottom: 'calc(88px + env(safe-area-inset-bottom))',
         zIndex: 9998,
         width: 'min(320px, calc(100vw - 32px))',
         padding: config.space.S400,

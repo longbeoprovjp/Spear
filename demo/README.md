@@ -18,7 +18,7 @@ browser, and a reload starts over.
 | `src/replies.ts` | Friends who answer when you write, and drop into your call |
 | `src/boot.ts` | Runs before the app: signs you in, routes requests to the server, adds the demo bar |
 | `call/index.html` | A stand-in for Element Call: shows who's in the call, plays soundboard clips, and shows your own camera or screen locally |
-| `patches/` | Small changes to the web client for the demo build (memory-only stores, no service worker, demo settings) |
+| `patches/` | Small changes to the web client for the demo build (no service worker, media links into the demo, demo settings) |
 | `media/` | Generated pictures, avatars and sound clips |
 
 ## Build it
@@ -33,5 +33,5 @@ The demo expects to be served from `/Spear/demo/`. For a local test, serve `demo
 
 ## What doesn't work in the demo
 
-Voice and video don't go anywhere (there's no media server), game servers only pretend to start, and
-bots don't watch anything real. Everything else is the same app you get on your own server.
+Voice and video don't go anywhere (there's no media server), there are no game servers
+to start, and bots don't watch anything real. Everything else is the same app you get on your own server.

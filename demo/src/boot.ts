@@ -1,34 +1,17 @@
 // Spear demo: runs before the app. Signs the visitor in as a guest on the in-page demo server, and
 // routes every request the app makes to it: nothing is sent anywhere, and a reload starts over.
-import { MatrixClient } from 'matrix-js-sdk';
 import { DemoServer, HttpError, MEvent } from './server';
 import { DemoApi, DEVICE, VERSIONS, json, matrixRoutes } from './routes';
 import { ME, SERVER, seed, uid } from './seed';
 import { startReplies } from './replies';
+import { MEDIA_BASE, mediaUrl, uploads } from './media';
+import { freshStorage } from './storage';
+import { routeUploads } from './upload';
 
 export const DEMO_BASE = `https://${SERVER}`;
-const MEDIA_BASE = `${import.meta.env.BASE_URL}demo-media/`;
 
 const server = new DemoServer();
 seed(server);
-const uploads = new Map<string, Blob>();
-const blobUrls = new Map<string, string>();
-
-/** Where an mxc:// picture really lives: a file next to the app, or something the visitor uploaded. */
-function mediaUrl(mxc: string): string {
-  const id = mxc.slice(mxc.lastIndexOf('/') + 1);
-  const up = uploads.get(id);
-  if (up) {
-    let u = blobUrls.get(id);
-    if (!u) {
-      u = URL.createObjectURL(up);
-      blobUrls.set(id, u);
-    }
-    return u;
-  }
-  return MEDIA_BASE + id;
-}
-
 // ---- toast for things the demo can't do ----
 let toastEl: HTMLDivElement | undefined;
 let toastTimer: number | undefined;
@@ -113,29 +96,12 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   return realFetch(input, init);
 };
 
-// The SDK uploads with XMLHttpRequest (for the progress bar) and builds media links itself:
-// keep both inside the demo.
-const proto = MatrixClient.prototype as any;
-proto.uploadContent = async function uploadContent(file: Blob) {
-  const id = `upload-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  uploads.set(id, file);
-  return { content_uri: `mxc://${SERVER}/${id}` };
-};
-proto.mxcUrlToHttp = function mxcUrlToHttp(mxc: string) {
-  if (typeof mxc !== 'string' || !mxc.startsWith('mxc://')) return null;
-  return mediaUrl(mxc);
-};
+routeUploads(DEMO_BASE);
 
 // Signed in from the start, with a fresh session each visit.
-localStorage.setItem('cinny_access_token', 'demo');
-localStorage.setItem('cinny_device_id', DEVICE);
-localStorage.setItem('cinny_user_id', ME);
-localStorage.setItem('cinny_hs_base_url', DEMO_BASE);
-
-// Dark like the screenshots, unless the visitor picked a theme in this browser before.
-if (localStorage.getItem('settings') === null) {
-  localStorage.setItem('settings', JSON.stringify({ useSystemTheme: false, themeId: 'dark-theme' }));
-}
+freshStorage();
+localStorage.setItem('client-sessions', JSON.stringify([{ baseUrl: DEMO_BASE, userId: ME, deviceId: DEVICE, accessToken: 'demo' }]));
+localStorage.setItem('last-active-userId', JSON.stringify(ME));
 
 // Start in the busiest room, not an empty Home page.
 if (!window.location.hash || window.location.hash === '#/' || window.location.hash === '#') {
@@ -154,13 +120,13 @@ function addBar() {
     <button type="button" aria-label="Hide this bar">✕</button>`;
   bar.querySelector('button')?.addEventListener('click', () => {
     bar.remove();
-    document.documentElement.classList.remove('spear-demo');
+    document.body.classList.remove('spear-demo');
   });
-  document.documentElement.classList.add('spear-demo');
+  document.body.classList.add('spear-demo');
   document.body.appendChild(bar);
   const style = document.createElement('style');
   style.textContent = `
-    html.spear-demo #root { position: fixed; top: 34px; left: 0; right: 0; bottom: 0; height: auto; }
+    body.spear-demo #root { position: fixed; top: 34px; left: 0; right: 0; bottom: 0; height: auto; }
     .spear-demo-bar { position: fixed; left: 0; right: 0; top: 0; height: 34px; z-index: 9999;
       display: flex; gap: 16px; align-items: center; justify-content: center; padding: 0 44px 0 12px;
       background: #2b2847; color: #ececef; font: 13px/1.2 Inter, system-ui, sans-serif; border-bottom: 1px solid #3d3966; }

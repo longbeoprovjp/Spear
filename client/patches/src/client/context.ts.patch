@@ -1,0 +1,74 @@
+diff --git a/src/client/context.ts b/src/client/context.ts
+index 02a2c86..2dadf4f 100644
+--- a/src/client/context.ts
++++ b/src/client/context.ts
+@@ -58,6 +58,14 @@ export type StateContext = {
+     topic: ObservableValue<JoinRoomStateObject[]>;
+     avatar: ObservableValue<JoinRoomStateObject[]>;
+     joinRules: ObservableValue<JoinRoomStateObject[]>;
++    botsSpace: ObservableValue<JoinRoomStateObject[]>;
++    tracker: ObservableValue<JoinRoomStateObject[]>;
++    botMarkers: ObservableValue<JoinRoomStateObject[]>;
++    spearPower: ObservableValue<JoinRoomStateObject[]>;
++    spearMoves: ObservableValue<JoinRoomStateObject[]>;
++    spearPacks: ObservableValue<JoinRoomStateObject[]>;
++    callsOpened: ObservableValue<JoinRoomStateObject[]>;
++    watchRoom: ObservableValue<JoinRoomStateObject[]>;
+     historyVisibility: ObservableValue<JoinRoomStateObject[]>;
+   };
+   invite: {
+@@ -313,6 +321,39 @@ export async function createStateContext(
+   );
+   disposer.collect(joinJoinRules, inviteJoinRules, knockJoinRules, leaveJoinRules);
+ 
++  const botsSpace = await storage.joinRoomState.observableRead.queryIndex(
++    'type',
++    'io.spear.bots_space'
++  );
++  disposer.collect(botsSpace);
++
++  const tracker = await storage.joinRoomState.observableRead.queryIndex(
++    'type',
++    'io.spear.tracker'
++  );
++  disposer.collect(tracker);
++
++  const botMarkers = await storage.joinRoomState.observableRead.queryIndex('type', 'io.spear.ai_bot');
++  disposer.collect(botMarkers);
++
++  const spearPower = await storage.joinRoomState.observableRead.queryIndex('type', 'm.room.power_levels');
++  disposer.collect(spearPower);
++
++  const spearMoves = await storage.joinRoomState.observableRead.queryIndex('type', 'io.spear.space_move');
++  disposer.collect(spearMoves);
++
++  const spearPacks = await storage.joinRoomState.observableRead.queryIndex('type', 'im.ponies.room_emotes');
++  disposer.collect(spearPacks);
++
++  const callsOpened = await storage.joinRoomState.observableRead.queryIndex('type', 'io.spear.calls_opened');
++  disposer.collect(callsOpened);
++
++  const watchRoom = await storage.joinRoomState.observableRead.queryIndex(
++    'type',
++    'io.spear.watch_room'
++  );
++  disposer.collect(watchRoom);
++
+   const joinHistoryVisibility = await storage.joinRoomState.observableRead.queryIndex(
+     'type',
+     StateEventType.RoomHistoryVisibility
+@@ -330,6 +371,14 @@ export async function createStateContext(
+       topic: joinTopic,
+       avatar: joinAvatar,
+       joinRules: joinJoinRules,
++      botsSpace,
++      tracker,
++      botMarkers,
++      spearPower,
++      spearMoves,
++      spearPacks,
++      callsOpened,
++      watchRoom,
+       historyVisibility: joinHistoryVisibility,
+     },
+     invite: {

@@ -1,0 +1,41 @@
+diff --git a/src/app/components/RenderMessageContent.tsx b/src/app/components/RenderMessageContent.tsx
+index 51eb8fc..0b97f78 100644
+--- a/src/app/components/RenderMessageContent.tsx
++++ b/src/app/components/RenderMessageContent.tsx
+@@ -10,6 +10,7 @@ Please see LICENSE file in root of repository for full details.
+ import React from 'react';
+ import { HTMLReactParserOptions } from 'html-react-parser';
+ import { Opts } from 'linkifyjs';
++import { RenderBody } from './message';
+ import { config } from 'folds';
+ import {
+   EmptyContent,
+@@ -121,6 +122,28 @@ export function RenderMessageContent({
+   }
+ 
+   if (msgType === MsgType.Notice) {
++    const notice = content as Record<string, unknown>;
++    const sources = notice['io.spear.sources'] === true && typeof notice.body === 'string'
++      ? notice.body.replace(/^Sources\n/, '')
++      : '';
++    if (sources) {
++      const count = (sources.match(/^\[\d+\] /gm) ?? []).length;
++      return (
++        <details>
++          <summary style={{ cursor: 'pointer', width: 'fit-content' }}>
++            {count ? `Sources (${count})` : 'Sources'}
++          </summary>
++          <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', marginTop: config.space.S200 }}>
++            <RenderBody
++              body={sources}
++              highlightRegex={highlightRegex}
++              htmlReactParserOptions={htmlReactParserOptions}
++              linkifyOpts={linkifyOpts}
++            />
++          </div>
++        </details>
++      );
++    }
+     return (
+       <MNotice
+         edited={edited}

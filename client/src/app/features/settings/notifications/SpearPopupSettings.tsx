@@ -8,10 +8,10 @@ import { SequenceCard } from '../../../components/sequence-card';
 import { SequenceCardStyle } from '../styles.css';
 import { SettingTile } from '../../../components/setting-tile';
 import { useSetting } from '../../../state/hooks/settings';
-import { settingsAtom, SpearPopupPosition, SpearSound } from '../../../state/settings';
+import { SpearPopupPosition, SpearSound } from '../../../state/settings';
 import { playSynthSound, SOUND_LABELS } from '../../../plugins/spear/notifySound';
 import { spearPopupsAtom } from '../../../pages/client/SpearPopups';
-import { useMatrixClient } from '../../../hooks/useMatrixClient';
+import { useClient } from '../../../hooks/useClient';
 import NotificationSound from '../../../../../public/sound/notification.ogg';
 import {
   disablePush,
@@ -23,12 +23,12 @@ import {
 
 /** Notifications while Spear is closed, for this device (phone or browser). */
 function PushNotifications() {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const [available, setAvailable] = useState<boolean>();
   const [on, setOn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string }>();
-  const [, setDesktop] = useSetting(settingsAtom, 'showNotifications');
+  const [, setDesktop] = useSetting('showNotifications');
 
   useEffect(() => {
     isPushAvailable().then(setAvailable);
@@ -95,11 +95,11 @@ const POSITIONS: [SpearPopupPosition, string][] = [
 ];
 
 export function SpearPopupSettings() {
-  const mx = useMatrixClient();
-  const [position, setPosition] = useSetting(settingsAtom, 'spearPopupPosition');
-  const [preview, setPreview] = useSetting(settingsAtom, 'spearPopupPreview');
-  const [sound, setSound] = useSetting(settingsAtom, 'spearSound');
-  const [soundOn] = useSetting(settingsAtom, 'isNotificationSounds');
+  const mx = useClient();
+  const [position, setPosition] = useSetting('spearPopupPosition');
+  const [preview, setPreview] = useSetting('spearPopupPreview');
+  const [sound, setSound] = useSetting('spearSound');
+  const [soundOn] = useSetting('isNotificationSounds');
   const setPopups = useSetAtom(spearPopupsAtom);
 
   const play = (s: SpearSound) => {
@@ -109,7 +109,7 @@ export function SpearPopupSettings() {
   const test = () => {
     if (soundOn) play(sound);
     if (position === 'off') return;
-    const me = mx.getUserId() ?? '';
+    const me = mx.session.userId ?? '';
     const id = `test-${Date.now()}`;
     setPopups((list) => [
       ...list,

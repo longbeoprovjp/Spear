@@ -1,0 +1,43 @@
+diff --git a/sdk/src/media-backend/livekit/Publisher.ts b/sdk/src/media-backend/livekit/Publisher.ts
+index 247b125..34fe90c 100644
+--- a/sdk/src/media-backend/livekit/Publisher.ts
++++ b/sdk/src/media-backend/livekit/Publisher.ts
+@@ -21,6 +21,7 @@ import {
+   type MediaSource,
+   type PublishRequest,
+ } from "../../media-api";
++import { spear } from "./spear";
+ import { livekitSources, mediaSources } from "./LivekitMediaTrack";
+ import { toLivekitProcessor } from "./videoProcessor";
+ import {
+@@ -55,6 +56,7 @@ export class Publisher {
+   public shouldPublish = false;
+   /** Whether the initial requests have been published; `publish` is immediate from then on. */
+   public started = false;
++  private readonly detachSpear?: () => void;
+   private readonly room: LivekitRoom;
+ 
+   /** A lobby's tracks, taken over at `start`; each leaves the map as it is published. */
+@@ -80,9 +82,11 @@ export class Publisher {
+       ParticipantEvent.LocalTrackPublished,
+       this.onLocalTrackPublished,
+     );
++    this.detachSpear = spear?.attach(room);
+   }
+ 
+   public async destroy(): Promise<void> {
++    this.detachSpear?.();
+     this.room.localParticipant.off(
+       ParticipantEvent.LocalTrackPublished,
+       this.onLocalTrackPublished,
+@@ -212,8 +216,8 @@ export class Publisher {
+     else
+       publication = await participant.setScreenShareEnabled(
+         true,
+-        screenShareCaptureOptions(request),
+-        screenSharePublishOptions(request.capture),
++        { ...screenShareCaptureOptions(request), ...spear?.capture() },
++        spear?.publish() ?? screenSharePublishOptions(request.capture),
+       );
+     // Until the member has joined, the upstream has to stay paused
+     if (!this.shouldPublish) await this.pauseUpstreams();

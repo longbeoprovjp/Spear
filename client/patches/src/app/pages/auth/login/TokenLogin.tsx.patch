@@ -1,13 +1,21 @@
 diff --git a/src/app/pages/auth/login/TokenLogin.tsx b/src/app/pages/auth/login/TokenLogin.tsx
-index 761d5dc..e39210d 100644
+index 4cb5bc5..852ca90 100644
 --- a/src/app/pages/auth/login/TokenLogin.tsx
 +++ b/src/app/pages/auth/login/TokenLogin.tsx
-@@ -57,7 +57,7 @@ export function TokenLogin({ token }: TokenLoginProps) {
+@@ -23,7 +23,6 @@ import React, { useCallback, useEffect } from 'react';
+ import { useAutoDiscoveryInfo } from '../../../hooks/useAutoDiscoveryInfo';
+ import { AsyncStatus, useAsyncCallback } from '../../../hooks/useAsyncCallback';
+ import { LoginError, login, useLoginComplete } from './loginUtil';
+-import { getInitialDeviceDisplayName } from '../../../utils/user-agent';
+ 
+ function LoginTokenError({ message }: { message: string }) {
+   return (
+@@ -64,7 +63,7 @@ export function TokenLogin({ token }: TokenLoginProps) {
      startLogin(baseUrl, {
        type: 'm.login.token',
        token,
--      initial_device_display_name: 'Cinny Web',
+-      initial_device_display_name: getInitialDeviceDisplayName(),
 +      initial_device_display_name: 'Spear Web',
+     }).then(([, data]) => {
+       if (data) handleLoginComplete(data);
      });
-   }, [baseUrl, token, startLogin]);
- 

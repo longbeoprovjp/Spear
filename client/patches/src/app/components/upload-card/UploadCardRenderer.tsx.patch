@@ -1,0 +1,22 @@
+diff --git a/src/app/components/upload-card/UploadCardRenderer.tsx b/src/app/components/upload-card/UploadCardRenderer.tsx
+index 408ca4a..adc014e 100644
+--- a/src/app/components/upload-card/UploadCardRenderer.tsx
++++ b/src/app/components/upload-card/UploadCardRenderer.tsx
+@@ -37,7 +37,7 @@ function PreviewImage({ fileItem }: PreviewImageProps) {
+         height: toRem(152),
+         filter: metadata.markedAsSpoiler ? 'blur(44px)' : undefined,
+       }}
+-      alt={originalFile.name}
++      alt={(originalFile instanceof File ? (originalFile instanceof File ? originalFile.name : 'attachment') : 'attachment')}
+       src={fileUrl}
+     />
+   );
+@@ -218,7 +218,7 @@ export function UploadCardRenderer({
+       }
+     >
+       <Text size="H6" truncate>
+-        {file.name}
++        {(file instanceof File ? file.name : 'attachment')}
+       </Text>
+       {upload.status === UploadStatus.Success && (
+         <Icon style={{ color: color.Success.Main }} src={Icons.Check} size="100" />

@@ -1,0 +1,21 @@
+diff --git a/src/app/components/MembershipFilterMenu.tsx b/src/app/components/MembershipFilterMenu.tsx
+index 76efa71..c45fcd6 100644
+--- a/src/app/components/MembershipFilterMenu.tsx
++++ b/src/app/components/MembershipFilterMenu.tsx
+@@ -11,6 +11,7 @@ import FocusTrap from 'focus-trap-react';
+ import React from 'react';
+ import { config, Menu, MenuItem, Text } from 'folds';
+ import { stopPropagation } from '../utils/keyboard';
++import { useRoomMembersAPI } from '../hooks/useRoomMembers';
+ import { useMembershipFilterMenu } from '../hooks/useMemberFilter';
+ 
+ type MembershipFilterMenuProps = {
+@@ -23,7 +24,7 @@ export function MembershipFilterMenu({
+   onSelect,
+   requestClose,
+ }: MembershipFilterMenuProps) {
+-  const membershipFilterMenu = useMembershipFilterMenu();
++  const membershipFilterMenu = useMembershipFilterMenu(useRoomMembersAPI().getMembership);
+ 
+   return (
+     <FocusTrap

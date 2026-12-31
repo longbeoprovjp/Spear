@@ -1,0 +1,57 @@
+--- a/src/client/mxcToHttp.ts
++++ b/src/client/mxcToHttp.ts
+@@ -7,13 +7,8 @@ https://cinny.in
+ Please see LICENSE file in root of repository for full details.
+ */
+ 
+-import {
+-  getDownload,
+-  getThumbnail,
+-  GetThumbnailSearchParams,
+-} from 'neurone/lib/api/matrix/client/v1/media';
+-import { getDownload as getDownloadUnauthenticated } from 'neurone/lib/api/matrix/media/v3/download';
+-import { getThumbnail as getThumbnailUnauthenticated } from 'neurone/lib/api/matrix/media/v3/thumbnail';
++import { GetThumbnailSearchParams } from 'neurone/lib/api/matrix/client/v1/media';
++import { mediaUrl } from '../demo/media';
+ 
+ type ParsedMxcUrl = {
+   serverName: string;
+@@ -37,33 +32,8 @@ export function parseMxcUrl(value: string): ParsedMxcUrl | null {
+   }
+ }
+ 
+-export const mxcToHttp = (baseUrl: string, mxc: string, authenticated = true) => {
+-  const { serverName = '', mediaId = '' } = parseMxcUrl(mxc) ?? {};
+-
+-  const api = {
+-    url: (): string => {
+-      const endpoint = authenticated
+-        ? getDownload({ pathParams: { serverName, mediaId } })
+-        : getDownloadUnauthenticated({ pathParams: { serverName, mediaId } });
+-
+-      const url = new URL(endpoint.path, baseUrl);
+-      return url.href;
+-    },
+-    thumbnail: (params: GetThumbnailSearchParams): string => {
+-      const endpoint = authenticated
+-        ? getThumbnail({
+-            pathParams: { serverName, mediaId },
+-            searchParams: params,
+-          })
+-        : getThumbnailUnauthenticated({
+-            pathParams: { serverName, mediaId },
+-            searchParams: params,
+-          });
+-
+-      const url = new URL(endpoint.path, baseUrl);
+-      return url.href;
+-    },
+-  };
+-
+-  return api;
+-};
++// Spear demo: pictures and files are next to the app, or in this page's memory.
++export const mxcToHttp = (_baseUrl: string, mxc: string, _authenticated = true) => ({
++  url: (): string => mediaUrl(mxc),
++  thumbnail: (_params: GetThumbnailSearchParams): string => mediaUrl(mxc),
++});

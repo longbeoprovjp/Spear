@@ -1,0 +1,15 @@
+diff --git a/src/UrlParams.ts b/src/UrlParams.ts
+index c3b4229..1af2b49 100644
+--- a/src/UrlParams.ts
++++ b/src/UrlParams.ts
+@@ -381,6 +381,10 @@ export const computeUrlParams = (search = "", hash = ""): UrlParams => {
+     ...properties,
+     ...intentPreset,
+     ...pickBy(configuration, (v?: unknown) => v !== undefined),
++    // Spear: "none" turns off the intent's default, for voice rooms.
++    ...(parser.getParam("sendNotificationType") === "none" && {
++      sendNotificationType: undefined,
++    }),
+   };
+ };
+ 

@@ -28,13 +28,21 @@ pub struct Relay {
 }
 
 fn now() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 impl Relay {
     pub fn from_env() -> Self {
-        let key = env::var("SPEAR_RELAY_REPORT_KEY").ok().filter(|k| k.trim().len() >= 16);
-        Self { key, latest: Mutex::new(None) }
+        let key = env::var("SPEAR_RELAY_REPORT_KEY")
+            .ok()
+            .filter(|k| k.trim().len() >= 16);
+        Self {
+            key,
+            latest: Mutex::new(None),
+        }
     }
 
     /// The latest report with when it arrived, for the Security page.
@@ -49,19 +57,27 @@ impl Relay {
     }
 }
 
-pub async fn receive(State(app): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Result<Json<Value>, ApiError> {
+pub async fn receive(
+    State(app): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
     let relay = &app.relay;
     let Some(key) = &relay.key else {
         return Err(err(StatusCode::NOT_FOUND, "relay reports are off"));
     };
-    let given = headers.get("x-relay-key").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let given = headers
+        .get("x-relay-key")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
     if !constant_time_eq(given.trim().as_bytes(), key.trim().as_bytes()) {
         return Err(err(StatusCode::UNAUTHORIZED, "wrong key"));
     }
     if body.len() > MAX_REPORT {
         return Err(err(StatusCode::PAYLOAD_TOO_LARGE, "report too large"));
     }
-    let report: Value = serde_json::from_slice(&body).map_err(|_| err(StatusCode::BAD_REQUEST, "not JSON"))?;
+    let report: Value =
+        serde_json::from_slice(&body).map_err(|_| err(StatusCode::BAD_REQUEST, "not JSON"))?;
     if !report.is_object() {
         return Err(err(StatusCode::BAD_REQUEST, "not a report"));
     }

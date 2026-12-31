@@ -1,12 +1,12 @@
 // Spear: Account settings additions: pronouns, password change and (admins) invite codes.
 import React, { FormEventHandler, useEffect, useState } from 'react';
-import { Room } from 'matrix-js-sdk';
+import type { AdminRoom as Room } from '../../../plugins/spear/invites';
 import { Box, Button, Checkbox, color, config, Input, Spinner, Text } from 'folds';
 import { SequenceCard } from '../../../components/sequence-card';
 import { SequenceCardStyle } from '../styles.css';
 import { SettingTile } from '../../../components/setting-tile';
 import { PasswordInput } from '../../../components/password-input';
-import { useMatrixClient } from '../../../hooks/useMatrixClient';
+import { useClient } from '../../../hooks/useClient';
 import {
   changePassword,
   fetchPronouns,
@@ -25,8 +25,8 @@ import { copyToClipboard } from '../../../utils/dom';
 const MIN_PASSWORD = 8;
 
 export function Pronouns() {
-  const mx = useMatrixClient();
-  const userId = mx.getUserId()!;
+  const mx = useClient();
+  const userId = mx.session.userId!;
   const [saved, setSaved] = useState<string>();
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -100,7 +100,7 @@ export function Pronouns() {
 }
 
 export function ChangePassword() {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const [busy, setBusy] = useState(false);
   const [logoutOthers, setLogoutOthers] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string }>();
@@ -204,7 +204,7 @@ export function ChangePassword() {
 
 /** Admins only: makes a signup code that works for INVITE_MAX_AGE, then expires on its own. */
 export function InviteCodes() {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const [adminRoom, setAdminRoom] = useState<Room>();
   const [busy, setBusy] = useState(false);
   const [invite, setInvite] = useState<InviteCode>();

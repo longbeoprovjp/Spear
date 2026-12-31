@@ -1,34 +1,41 @@
 diff --git a/src/app/pages/client/WelcomePage.tsx b/src/app/pages/client/WelcomePage.tsx
-index 6a25392..e100614 100644
+index 0bb6cc5..72cf9d3 100644
 --- a/src/app/pages/client/WelcomePage.tsx
 +++ b/src/app/pages/client/WelcomePage.tsx
-@@ -1,9 +1,24 @@
+@@ -1,3 +1,4 @@
++import { ObjectReader } from 'neurone/lib/utils';
+ /*
+ Cinny Project
+ Copyright 2021-present Ajay Bura
+@@ -8,11 +9,26 @@ Please see LICENSE file in root of repository for full details.
+ */
+ 
  import React from 'react';
 +import { useNavigate } from 'react-router-dom';
  import { Box, Button, Icon, Icons, Text, config, toRem } from 'folds';
  import { Page, PageHero, PageHeroSection } from '../../components/page';
 -import CinnySVG from '../../../../public/res/svg/cinny.svg';
-+import { useMatrixClient } from '../../hooks/useMatrixClient';
++import { useObservableValue } from '../../hooks/useObservableValue';
++import { useClient } from '../../hooks/useClient';
 +import { useRoomNavigate } from '../../hooks/useRoomNavigate';
-+import { getCanonicalAliasRoomId } from '../../utils/matrix';
++import { getMxIdServer } from '../../utils/matrix';
 +import { getExplorePath } from '../pathUtils';
 +import { generalAlias } from './SpearGeneralRoom';
  
 +// Spear: what you see on start-up and when no room is open. Upstream Cinny shows its logo, version,
 +// Source Code and Support buttons here; the source link people are owed (AGPL) is in Settings → About.
  export function WelcomePage() {
-+  const mx = useMatrixClient();
++  const ct = useClient();
++  const aliases = useObservableValue(ct.state.join.canonicalAlias);
 +  const navigate = useNavigate();
 +  const { navigateRoom } = useRoomNavigate();
-+  const domain = mx.getDomain();
-+  const generalId = domain ? getCanonicalAliasRoomId(mx, generalAlias(domain)) : undefined;
-+  const general = generalId ? mx.getRoom(generalId) : null;
-+  const inGeneral = general?.getMyMembership() === 'join';
++  const domain = getMxIdServer(ct.session.userId);
++  const general = domain && aliases.find(({ event }) => ObjectReader.string(event.content, 'alias') === generalAlias(domain));
 +
    return (
      <Page>
        <Box
-@@ -14,44 +29,29 @@ export function WelcomePage() {
+@@ -23,44 +39,29 @@ export function WelcomePage() {
        >
          <PageHeroSection>
            <PageHero
@@ -42,7 +49,7 @@ index 6a25392..e100614 100644
 -                  target="_blank"
 -                  rel="noreferrer noopener"
 -                >
--                  v4.12.8
+-                  v5.0.3
 -                </a>
 -              </span>
 -            }
@@ -52,7 +59,7 @@ index 6a25392..e100614 100644
            >
              <Box justifyContent="Center">
                <Box grow="Yes" style={{ maxWidth: toRem(300) }} direction="Column" gap="300">
-+                {inGeneral && general && (
++                {general && (
 +                  <Button
 +                    onClick={() => navigateRoom(general.roomId)}
 +                    before={<Icon size="200" src={Icons.Hash} />}

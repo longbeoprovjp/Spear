@@ -1,0 +1,21 @@
+diff --git a/src/app/hooks/useEnsureRoomEncryptionSession.ts b/src/app/hooks/useEnsureRoomEncryptionSession.ts
+index 4db8a10..e5f8e70 100644
+--- a/src/app/hooks/useEnsureRoomEncryptionSession.ts
++++ b/src/app/hooks/useEnsureRoomEncryptionSession.ts
+@@ -48,12 +48,14 @@ export const ensureEncryptionSession = async (ct: ClientContext, roomId: string)
+   const historyVisibility = ct.roomToHistoryVisibility.read.get(roomId) ?? 'shared';
+   const encryptForInvited = historyVisibility !== 'joined';
+ 
+-  const memberObjs = await ct.storage.joinRoomMember.read.queryIndex('roomId', roomId);
+-
++  // Spear: load missing members first. Upstream reads the list before, so whoever wasn't loaded
++  // yet didn't get the key and couldn't read the first message.
+   if (ct.pendingMemberRooms.read.includes(roomId)) {
+     await loadPendingMembers(ct, roomId);
+   }
+ 
++  const memberObjs = await ct.storage.joinRoomMember.read.queryIndex('roomId', roomId);
++
+   const targetMembers = memberObjs
+     .filter((memberObj) => {
+       const membership = ObjectReader.string(memberObj.event.content, 'membership');

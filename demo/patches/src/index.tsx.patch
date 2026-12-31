@@ -1,15 +1,25 @@
 --- a/src/index.tsx
 +++ b/src/index.tsx
-@@ -1,4 +1,6 @@
+@@ -8,6 +8,8 @@ Please see LICENSE file in root of repository for full details.
+ */
+ 
  /* eslint-disable import/first */
 +// Spear demo: the in-page demo server must be in place before anything else runs.
 +import './demo/boot';
  import React from 'react';
  import { createRoot } from 'react-dom/client';
  import { enableMapSet } from 'immer';
-@@ -20,40 +22,7 @@
+@@ -19,7 +21,6 @@ enableMapSet();
  
- document.body.classList.add(configClass, varsClass);
+ import './index.css';
+ 
+-import { trimTrailingSlash } from './app/utils/common';
+ import App from './app/pages/App';
+ 
+ // import i18n (needs to be bundled ;))
+@@ -36,26 +37,7 @@ document.documentElement.classList.add(
+ // still finds it in the browser's own menu.
+ window.addEventListener('beforeinstallprompt', (evt) => evt.preventDefault());
  
 -// Register Service Worker
 -if ('serviceWorker' in navigator) {
@@ -17,11 +27,6 @@
 -    import.meta.env.MODE === 'production'
 -      ? `${trimTrailingSlash(import.meta.env.BASE_URL)}/sw.js`
 -      : `/dev-sw.js?dev-sw`;
--
--  const sendSessionToSW = () => {
--    const session = getFallbackSession();
--    pushSessionToSW(session?.baseUrl, session?.accessToken);
--  };
 -
 -  // Spear: a hard refresh (Ctrl+Shift+R) loads the page without the service worker, which adds the
 -  // login to every image/GIF request, so media spins forever. If a worker is installed but not in
@@ -34,16 +39,7 @@
 -    window.location.reload();
 -  });
 -
--  navigator.serviceWorker.register(swUrl).then(sendSessionToSW);
--  navigator.serviceWorker.ready.then(sendSessionToSW);
--
--  navigator.serviceWorker.addEventListener('message', (ev) => {
--    const { type } = ev.data ?? {};
--
--    if (type === 'requestSession') {
--      sendSessionToSW();
--    }
--  });
+-  navigator.serviceWorker.register(swUrl);
 -}
 +// Spear demo: no service worker; the demo server answers in the page.
  

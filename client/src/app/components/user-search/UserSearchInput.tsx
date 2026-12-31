@@ -1,3 +1,4 @@
+import { ObjectReader } from 'neurone/lib/utils';
 // Spear: "Name or username" box with suggestions, shared by the invite dialog and the new direct
 // message page. Suggests people you share rooms with plus the server's user directory (which
 // continuwuity limits to people who share a room with you), matching display names and
@@ -16,8 +17,8 @@ import { isKeyHotkey } from 'is-hotkey';
 import FocusTrap from 'focus-trap-react';
 import { stopPropagation } from '../../utils/keyboard';
 import { useDirectUsers } from '../../hooks/useDirectUsers';
-import { getMxIdLocalPart, isUserId } from '../../utils/matrix';
-import { useMatrixClient } from '../../hooks/useMatrixClient';
+import { getMxIdLocalPart, getMxIdServer, isUserId } from '../../utils/matrix';
+import { useClient } from '../../hooks/useClient';
 
 type Suggestion = { userId: string; name: string };
 type DirectoryResult = { user_id: string; display_name?: string };
@@ -53,7 +54,7 @@ export function UserSearchInput({
   autoFocus,
   defaultValue,
 }: UserSearchInputProps) {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const ownRef = useRef<HTMLInputElement>(null);
   const inputRef = externalRef ?? ownRef;
   const directUsers = useDirectUsers();
@@ -61,16 +62,27 @@ export function UserSearchInput({
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
 
   // Users we already know locally: DM partners and members of rooms we're in.
+  const [members, setMembers] = useState(new Map<string, string>());
+  useEffect(() => {
+    let active = true;
+    mx.storage.joinRoomMember.read.getAll().then((items) => {
+      if (!active) return;
+      const names = new Map<string, string>();
+      items.forEach(({ userId, event }) => {
+        const name = ObjectReader.string(event.content, 'displayname');
+        names.set(userId, typeof name === 'string' ? name : getMxIdLocalPart(userId) ?? userId);
+      });
+      setMembers(names);
+    });
+    return () => { active = false; };
+  }, [mx]);
   const knownUsers = useMemo(() => {
-    const names = new Map<string, string>();
-    mx.getUsers().forEach((u: { userId: string; displayName?: string }) =>
-      names.set(u.userId, u.displayName || getMxIdLocalPart(u.userId) || u.userId)
-    );
+    const names = new Map(members);
     directUsers.forEach((id) => {
       if (!names.has(id)) names.set(id, getMxIdLocalPart(id) ?? id);
     });
     return names;
-  }, [mx, directUsers]);
+  }, [members, directUsers]);
 
   useEffect(() => {
     const q = term.toLowerCase();
@@ -97,7 +109,11 @@ export function UserSearchInput({
     // Then ask the server, debounced so we don't query on every keystroke.
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      mx.searchUserDirectory({ term, limit: MAX_SUGGESTIONS })
+      fetch(new URL('/_matrix/client/v3/user_directory/search', mx.session.baseUrl), {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + mx.session.accessToken, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ search_term: term, limit: MAX_SUGGESTIONS }),
+      }).then((res) => res.json())
         .then(({ results }: { results: DirectoryResult[] }) => {
           if (cancelled) return;
           results.forEach((r: DirectoryResult) => {
@@ -129,7 +145,7 @@ export function UserSearchInput({
     }
     const bare = value.startsWith('@') ? value.slice(1) : value;
     const lower = bare.toLowerCase();
-    onUserId(LOCALPART_RE.test(lower) ? `@${lower}:${mx.getDomain()}` : undefined);
+    onUserId(LOCALPART_RE.test(lower) ? `@${lower}:${getMxIdServer(mx.session.userId)}` : undefined);
     setTerm(bare);
   };
 

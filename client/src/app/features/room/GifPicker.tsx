@@ -3,15 +3,15 @@
 //           our server and handed to the normal upload flow, so it's encrypted in E2EE rooms).
 //   Saved:  animated images from the sticker packs available in this room (e.g. a "GIFs" pack
 //           in the space's Emojis & Stickers settings); sent as stickers, no outside service.
+//   Create: opens MediaMaker.tsx, which makes one from your own pictures or video.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Button, Chip, config, Input, Icon, Icons, Menu, Scroll, Spinner, Text, toRem } from 'folds';
 import FocusTrap from 'focus-trap-react';
-import { Room } from 'matrix-js-sdk';
-import { useMatrixClient } from '../../hooks/useMatrixClient';
+import { useClient } from '../../hooks/useClient';
 import { useMediaAuthentication } from '../../hooks/useMediaAuthentication';
 import { useRelevantImagePacks } from '../../hooks/useImagePacks';
 import { ImageUsage, PackImageReader } from '../../plugins/custom-emoji';
-import { mxcUrlToHttp } from '../../utils/matrix';
+import { mxcToHttp } from '../../../client/mxcToHttp';
 import { stopPropagation } from '../../utils/keyboard';
 import { downloadGif, GifResult, searchGifs } from '../../plugins/spear/api';
 
@@ -20,13 +20,20 @@ type Tab = 'search' | 'saved';
 const TILE_HEIGHT = 110;
 
 type GifPickerProps = {
-  imagePackRooms: Room[];
+  imagePackRooms: string[];
   onGifFile: (file: File) => void;
   onSavedSelect: (mxc: string, shortcode: string, label: string) => void;
+  onCreate: () => void;
   requestClose: () => void;
 };
-export function GifPicker({ imagePackRooms, onGifFile, onSavedSelect, requestClose }: GifPickerProps) {
-  const mx = useMatrixClient();
+export function GifPicker({
+  imagePackRooms,
+  onGifFile,
+  onSavedSelect,
+  onCreate,
+  requestClose,
+}: GifPickerProps) {
+  const mx = useClient();
   const useAuthentication = useMediaAuthentication();
   const [tab, setTab] = useState<Tab>('search');
   const [query, setQuery] = useState('');
@@ -42,6 +49,7 @@ export function GifPicker({ imagePackRooms, onGifFile, onSavedSelect, requestClo
   useEffect(() => {
     if (tab !== 'search') return undefined;
     const seq = ++searchSeq.current;
+    setHasNext(false);
     const timer = window.setTimeout(async () => {
       setLoading(true);
       try {
@@ -57,20 +65,25 @@ export function GifPicker({ imagePackRooms, onGifFile, onSavedSelect, requestClo
         if (seq === searchSeq.current) setLoading(false);
       }
     }, 400);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      searchSeq.current += 1;
+    };
   }, [mx, query, tab]);
 
   const loadMore = async () => {
+    const seq = searchSeq.current;
     setLoading(true);
     try {
       const res = await searchGifs(mx, query.trim(), page + 1);
+      if (seq !== searchSeq.current) return;
       setResults((r) => r.concat(res.results));
       setPage(res.page);
       setHasNext(res.has_next);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (seq === searchSeq.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (seq === searchSeq.current) setLoading(false);
     }
   };
 
@@ -86,7 +99,7 @@ export function GifPicker({ imagePackRooms, onGifFile, onSavedSelect, requestClo
     }
   };
 
-  const packs = useRelevantImagePacks(ImageUsage.Sticker, imagePackRooms);
+  const [packs] = useRelevantImagePacks(ImageUsage.Sticker, imagePackRooms);
   const saved: PackImageReader[] = useMemo(
     () =>
       packs
@@ -122,6 +135,17 @@ export function GifPicker({ imagePackRooms, onGifFile, onSavedSelect, requestClo
               onClick={() => setTab('saved')}
             >
               <Text size="T200">Saved</Text>
+            </Chip>
+            <Chip
+              radii="Pill"
+              variant="SurfaceVariant"
+              before={<Icon size="50" src={Icons.Plus} />}
+              onClick={() => {
+                requestClose();
+                onCreate();
+              }}
+            >
+              <Text size="T200">Create</Text>
             </Chip>
           </Box>
 
@@ -185,13 +209,13 @@ export function GifPicker({ imagePackRooms, onGifFile, onSavedSelect, requestClo
             <Scroll size="300" hideTrack style={{ maxHeight: toRem(380) }}>
               {saved.length === 0 ? (
                 <Text size="T200" priority="300">
-                  No saved GIFs yet. Add GIFs to a sticker pack in the space settings → Emojis &
-                  Stickers (e.g. a pack called &quot;GIFs&quot;), and they show up here for everyone.
+                  No saved GIFs yet. Make one with Create and press Save, or add GIFs to a sticker
+                  pack in the space settings → Emojis & Stickers.
                 </Text>
               ) : (
                 <Box wrap="Wrap" gap="100">
                   {saved.map((img) => {
-                    const src = mxcUrlToHttp(mx, img.url, useAuthentication) ?? undefined;
+                    const src = mxcToHttp(mx.session.baseUrl, img.url, useAuthentication).url() ?? undefined;
                     const label = img.body || img.shortcode;
                     return (
                       <button

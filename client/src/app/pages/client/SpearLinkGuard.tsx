@@ -19,7 +19,7 @@ import {
   Text,
 } from 'folds';
 import { useNavigate } from 'react-router-dom';
-import { useMatrixClient } from '../../hooks/useMatrixClient';
+import { useClient } from '../../hooks/useClient';
 import { getPlayTogetherPath } from '../pathUtils';
 import { playGameForLink } from './games/playGames';
 import { stopPropagation } from '../../utils/keyboard';
@@ -35,7 +35,7 @@ const openSafely = (url: string) => {
 };
 
 export function SpearLinkGuard() {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const navigate = useNavigate();
   const [warning, setWarning] = useState<LinkVerdict>();
 

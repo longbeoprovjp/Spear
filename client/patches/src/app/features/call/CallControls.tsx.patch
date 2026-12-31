@@ -1,19 +1,46 @@
 diff --git a/src/app/features/call/CallControls.tsx b/src/app/features/call/CallControls.tsx
-index 469b47a..e4153ec 100644
+index 357b266..817e147 100644
 --- a/src/app/features/call/CallControls.tsx
 +++ b/src/app/features/call/CallControls.tsx
-@@ -29,6 +29,10 @@ import { CallEmbed, useCallControlState } from '../../plugins/call';
+@@ -30,7 +30,6 @@ import {
+   ChatButton,
+   ControlDivider,
+   MicrophoneButton,
+-  ScreenShareButton,
+   SoundButton,
+   VideoButton,
+ } from './Controls';
+@@ -38,19 +37,27 @@ import { CallEmbed, useCallControlState } from '../../plugins/call';
  import { useResizeObserver } from '../../hooks/useResizeObserver';
  import { stopPropagation } from '../../utils/keyboard';
  import { AsyncStatus, useAsyncCallback } from '../../hooks/useAsyncCallback';
 +import { SoundboardButton } from './SoundboardButton';
++import { VolumeButton } from './VolumeButton';
 +import { PlayTogetherButton } from './PlayTogetherButton';
-+import { SpearScreenShareQuality } from './SpearScreenShareQuality';
 +import { StreamStatsSwitch } from './StreamStatsSwitch';
++import { SpearScreenShare } from './SpearScreenShare';
++
++// Spear: the width all buttons need side by side; narrower (chat open beside the call), they take two rows.
++const ONE_ROW = 770;
  
  type CallControlsProps = {
    callEmbed: CallEmbed;
-@@ -71,7 +75,10 @@ export function CallControls({ callEmbed }: CallControlsProps) {
+ };
+ export function CallControls({ callEmbed }: CallControlsProps) {
+   const controlRef = useRef<HTMLDivElement>(null);
+-  const [compact, setCompact] = useState(document.body.clientWidth < 500);
++  const [compact, setCompact] = useState(document.body.clientWidth < ONE_ROW);
+ 
+   useResizeObserver(
+     useCallback(() => {
+       const element = controlRef.current;
+       if (!element) return;
+-      setCompact(element.clientWidth < 500);
++      setCompact(element.clientWidth < ONE_ROW);
+     }, []),
+     useCallback(() => controlRef.current, [])
+   );
+@@ -80,7 +87,10 @@ export function CallControls({ callEmbed }: CallControlsProps) {
      setCords(undefined);
    };
  
@@ -25,7 +52,7 @@ index 469b47a..e4153ec 100644
    const handleVideoToggle = useCallback(() => callEmbed.control.toggleVideo(), [callEmbed]);
  
    const [hangupState, hangup] = useAsyncCallback(
-@@ -97,10 +104,7 @@ export function CallControls({ callEmbed }: CallControlsProps) {
+@@ -106,25 +116,28 @@ export function CallControls({ callEmbed }: CallControlsProps) {
        >
          <Box alignItems="Center" gap="Inherit" grow="Yes" direction={compact ? 'Column' : 'Row'}>
            <Box shrink="No" alignItems="Inherit" justifyContent="Inherit" gap="200">
@@ -35,14 +62,18 @@ index 469b47a..e4153ec 100644
 -            />
 +            <MicrophoneButton enabled={microphone} onToggle={handleMicrophoneToggle} />
              <SoundButton enabled={sound} onToggle={() => callEmbed.control.toggleSound()} />
++            {/* Spear: how loud voices and the soundboard are for you */}
++            <VolumeButton callEmbed={callEmbed} />
            </Box>
            {!compact && <ControlDivider />}
-@@ -110,12 +114,20 @@ export function CallControls({ callEmbed }: CallControlsProps) {
-               enabled={screenshare}
-               onToggle={() => callEmbed.control.toggleScreenshare()}
-             />
-+            {/* Spear: screen share quality */}
-+            <SpearScreenShareQuality sharing={screenshare} />
+           <Box shrink="No" alignItems="Inherit" justifyContent="Inherit" gap="200">
+             <VideoButton enabled={video} onToggle={handleVideoToggle} />
+-            <ScreenShareButton
+-              enabled={screenshare}
+-              onToggle={() => callEmbed.control.toggleScreenshare()}
+-            />
++            {/* Spear: one Share screen button; its menu picks CPU or GPU (desktop app), then quality */}
++            <SpearScreenShare callEmbed={callEmbed} screenshare={screenshare} />
 +            {/* Spear: stream stats on/off */}
 +            <StreamStatsSwitch callEmbed={callEmbed} />
            </Box>
@@ -58,3 +89,11 @@ index 469b47a..e4153ec 100644
              <PopOut
                anchor={cords}
                position="Top"
+@@ -184,6 +197,7 @@ export function CallControls({ callEmbed }: CallControlsProps) {
+                 size="400"
+                 onClick={handleOpenMenu}
+                 outlined
++                aria-label="More call options"
+                 aria-pressed={!!cords}
+               >
+                 <Icon size="400" src={Icons.VerticalDots} />

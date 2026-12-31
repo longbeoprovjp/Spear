@@ -8,8 +8,8 @@
 |---|---|
 | [`server/`](../server/) | Everything that runs on the home server: Docker Compose stack, Caddy config, setup, deploy and backup scripts |
 | [`api/`](../api/) | **spear-api**, our Rust service (Axum) |
-| [`client/`](../client/) | Our fork of Cinny v4.12.8 (only our files and patches): the Spear web app |
-| [`element-call/`](../element-call/) | Our fork of Element Call v0.20.1 (only our files and patches): the call UI embedded in the web app |
+| [`client/`](../client/) | Our fork of Cinny v5.0.3 (only our files and patches): the Spear web app |
+| [`element-call/`](../element-call/) | Our fork of Element Call v0.30.2 (only our files and patches): the call UI embedded in Spear |
 | [`relay/`](../relay/) | Script that turns a small cloud VM into the internet entrance |
 | [`scripts/fork.sh`](../scripts/fork.sh) | Builds the full fork sources in `.forks/` and saves edits back (see [Developing](development.md)) |
 
@@ -20,17 +20,17 @@
 | [`docker-compose.yml`](../server/docker-compose.yml) | The whole stack: continuwuity, LiveKit, lk-jwt-service, Cinny, spear-api, Caddy |
 | [`Caddyfile`](../server/Caddyfile) | HTTPS, routing, federation block, rate limits, PROXY-protocol trust for the relay |
 | [`caddy.Dockerfile`](../server/caddy.Dockerfile) | Caddy with the DuckDNS DNS plugin and the rate-limit plugin |
-| [`livekit.yaml`](../server/livekit.yaml) | LiveKit ports and room settings |
 | [`games.json`](../server/games.json) | The game servers members may start (admin-only file; starts empty) |
-| [`add-game.sh`](../server/add-game.sh) | Adds a game from a template (asks for its settings) or removes one, see [Adding a game](games.md) |
-| [`game-templates/`](../server/game-templates/) | Ready-made game entries: Minecraft, Valheim, Terraria |
+| [`add-game.sh`](../server/add-game.sh) | Adds a game from your template (asks for its settings) or removes one, see [Adding a game](games.md) |
+| [`game-templates/`](../server/game-templates/) | `example.json`, the pattern to copy for your own games |
 | [`game-pictures/`](../server/game-pictures/) | Optional tile pictures, named after the game id |
 | `games.env` | Game passwords and settings (created by `add-game.sh`, never committed) |
+| [`livekit.yaml`](../server/livekit.yaml) | LiveKit ports and room settings |
 | [`setup.sh`](../server/setup.sh) | Creates `.env` with fresh secrets |
 | [`go-public.sh`](../server/go-public.sh) | Switches a new install to its permanent domain and a real certificate (**starts a fresh database**) |
 | [`sygnal.yaml`](../server/sygnal.yaml) | Push gateway configuration (Web Push app, allowed push services) |
 | [`watchdog.sh`](../server/watchdog.sh) | Health checks with phone alerts through Telegram (or ntfy); runs on the server and the relay |
-| [`backup.sh`](../server/backup.sh) | Backs up the database, sounds, bot trackers and `.env`; restore steps in its header |
+| [`backup.sh`](../server/backup.sh) | Backs up the database, sounds, bot trackers, `.env` and game worlds; restore steps in its header |
 | [`offsite-backup.sh`](../server/offsite-backup.sh) | Encrypts backups with [age](https://age-encryption.org) and uploads them to another machine |
 
 ## `api/src/` (spear-api)
@@ -42,8 +42,8 @@
 | [`security.rs`](../api/src/security.rs) | Security page report: reads Caddy's access log, sorts out failed logins and scans |
 | [`login.rs`](../api/src/login.rs) | Login guard: one answer for unknown users and wrong passwords, per-account lockout |
 | [`auth.rs`](../api/src/auth.rs) | Checks Matrix access tokens (with a short cache); admin list |
-| [`games.rs`](../api/src/games.rs) | Starts and stops game-server containers through the Docker socket |
 | [`sounds.rs`](../api/src/sounds.rs) | Soundboard storage; file types checked by content, not by name |
+| [`games.rs`](../api/src/games.rs) | Starts and stops game-server containers through the Docker socket |
 | [`gifs.rs`](../api/src/gifs.rs) | GIF search proxy with signed, expiring media links and a small cache |
 | [`links.rs`](../api/src/links.rs) | Downloads phishing lists every 6 hours and answers link checks locally |
 | [`bots.rs`](../api/src/bots.rs) | Bots page backend: trackers, their rooms, privacy, the Bots space |
@@ -56,7 +56,7 @@
 
 Only our side of the fork is stored: new files at their real paths, and each changed upstream file as
 `patches/<path>.patch`. [`UPSTREAM`](../client/UPSTREAM) pins the Cinny commit. Changes inside upstream files are
-marked with `Spear:` comments; new files are named `Spear*` or `Spear*`, or live in
+marked with `Spear:` comments; new files are named `Spear*`, or live in
 [`plugins/spear/`](../client/src/app/plugins/spear/).
 
 | Path | Purpose |
@@ -80,6 +80,7 @@ Same layout as `client/`: [`UPSTREAM`](../element-call/UPSTREAM), new files, and
 |---|---|
 | [`spearScreenShare.ts`](../element-call/src/livekit/spearScreenShare.ts) | Screen-share resolution, frame rate, codec, bitrate and simulcast layers |
 | [`spearSoundboard.ts`](../element-call/src/livekit/spearSoundboard.ts) | Publishes soundboard clips as an extra encrypted audio track |
+| [`spearVolumes.ts`](../element-call/src/livekit/spearVolumes.ts) | How loud each voice and the soundboard play for you; [`volumes.ts`](../element-call/src/volumes.ts) is the same file as in the client |
 | [`SpearStreamStats.tsx`](../element-call/src/tile/SpearStreamStats.tsx) | The stats overlay on screen-share tiles |
 | [`spearNoiseFilter.ts`](../element-call/src/livekit/spearNoiseFilter.ts) | Microphone noise filter: RNNoise, the browser's filter, or off |
 | [`SpearNoiseFilterSelection.tsx`](../element-call/src/settings/SpearNoiseFilterSelection.tsx) | The Noise filter choice in the call's Settings → Audio |

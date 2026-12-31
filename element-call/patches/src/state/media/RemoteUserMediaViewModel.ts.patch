@@ -1,0 +1,45 @@
+diff --git a/src/state/media/RemoteUserMediaViewModel.ts b/src/state/media/RemoteUserMediaViewModel.ts
+index 92a1dfa..4a45a84 100644
+--- a/src/state/media/RemoteUserMediaViewModel.ts
++++ b/src/state/media/RemoteUserMediaViewModel.ts
+@@ -11,7 +11,7 @@ import {
+   type ObservableScope,
+   trackBySource$,
+ } from "@element-hq/matrixrtc-sdk";
+-import { combineLatest, map, of, switchMap } from "rxjs";
++import { combineLatest, of, switchMap } from "rxjs";
+ import { logger } from "matrix-js-sdk/lib/logger";
+ 
+ import { createVolumeControls, type VolumeControls } from "../VolumeControls";
+@@ -20,6 +20,11 @@ import {
+   type BaseUserMediaViewModel,
+   createBaseUserMedia,
+ } from "./UserMediaViewModel";
++import {
++  savedPersonVolume,
++  setVoiceLevel,
++  voicesLevel$,
++} from "../../livekit/spearVolumes";
+ 
+ export interface RemoteUserMediaViewModel
+   extends BaseUserMediaViewModel, VolumeControls {
+@@ -59,10 +64,17 @@ export function createRemoteUserMedia(
+     ...createVolumeControls(scope, {
+       pretendToBeDisconnected$,
+       sink$: scope.behavior(
+-        trackBySource$(scope, inputs.member.tracks$, "microphone").pipe(
+-          map((track) => (volume: number) => track?.setVolume(volume)),
++        combineLatest(
++          [trackBySource$(scope, inputs.member.tracks$, "microphone"), voicesLevel$],
++          (track, voices) => (volume: number): void => {
++            if (!track) return;
++            const level = volume * voices;
++            setVoiceLevel(track, level);
++            track.setVolume(Math.min(level, 1));
++          },
+         ),
+       ),
++      saved: savedPersonVolume(inputs.userId),
+     }),
+     local: false,
+     speaking$: scope.behavior(

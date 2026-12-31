@@ -12,13 +12,7 @@ browser filter is used instead and we try again on your next click or key press.
 SPDX-License-Identifier: AGPL-3.0-only
 */
 
-import {
-  loadRnnoise,
-  RnnoiseWorkletNode,
-} from "@sapphi-red/web-noise-suppressor";
-import rnnoiseWorkletUrl from "@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url";
-import rnnoiseWasmUrl from "@sapphi-red/web-noise-suppressor/rnnoise.wasm?url";
-import rnnoiseSimdWasmUrl from "@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url";
+import type { RnnoiseWorkletNode } from "@sapphi-red/web-noise-suppressor";
 import {
   type AudioCaptureOptions,
   type AudioProcessorOptions,
@@ -32,7 +26,7 @@ import {
 import { logger } from "matrix-js-sdk/lib/logger";
 import { type Subscription } from "rxjs";
 
-import { Setting } from "../settings/settings";
+import { Setting, noiseSuppressionSetting } from "../settings/settings";
 import { getUrlParams } from "../UrlParams";
 
 export type NoiseFilterMode = "off" | "browser" | "strong";
@@ -64,16 +58,26 @@ export function browserNoiseSuppression(): boolean {
 
 /** The call URL can turn noise suppression off (`noiseSuppression=false`); unset means on. */
 function urlAllowsNoiseSuppression(): boolean {
-  return getUrlParams().noiseSuppression !== false;
+  return getUrlParams().noiseSuppression !== false && noiseSuppressionSetting.getValue();
 }
 
-let wasm: Promise<ArrayBuffer> | undefined;
-async function loadWasm(): Promise<ArrayBuffer> {
-  wasm ??= loadRnnoise({ url: rnnoiseWasmUrl, simdUrl: rnnoiseSimdWasmUrl });
-  // A failed download shouldn't stick: let the next attempt fetch it again.
-  wasm.catch(() => (wasm = undefined));
-  return wasm;
+// The package subclasses AudioWorkletNode at module evaluation time. Load it
+// and its assets only when a supported microphone actually needs Strong.
+async function loadFilter() {
+  const [lib, worklet, wasm, simd] = await Promise.all([
+    import("@sapphi-red/web-noise-suppressor"),
+    import("@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url"),
+    import("@sapphi-red/web-noise-suppressor/rnnoise.wasm?url"),
+    import("@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url"),
+  ]);
+  const wasmBinary = await lib.loadRnnoise({
+    url: wasm.default,
+    simdUrl: simd.default,
+  });
+  return { Node: lib.RnnoiseWorkletNode, workletUrl: worklet.default, wasmBinary };
 }
+
+let filter: ReturnType<typeof loadFilter> | undefined;
 
 async function running(ctx: AudioContext): Promise<boolean> {
   if (ctx.state === "running") return true;
@@ -96,6 +100,10 @@ class RnnoiseProcessor implements TrackProcessor<
   public readonly name = "spear-rnnoise";
   public processedTrack?: MediaStreamTrack;
 
+  public constructor(
+    private readonly assets: Awaited<ReturnType<typeof loadFilter>>,
+  ) {}
+
   private ctx?: AudioContext;
   private node?: RnnoiseWorkletNode;
   private source?: MediaStreamAudioSourceNode;
@@ -108,11 +116,9 @@ class RnnoiseProcessor implements TrackProcessor<
     this.ctx = ctx;
     try {
       if (!(await running(ctx))) throw new Error("audio is blocked");
-      const [wasmBinary] = await Promise.all([
-        loadWasm(),
-        ctx.audioWorklet.addModule(rnnoiseWorkletUrl),
-      ]);
-      this.node = new RnnoiseWorkletNode(ctx, { wasmBinary, maxChannels: 1 });
+      const { Node, workletUrl, wasmBinary } = this.assets;
+      await ctx.audioWorklet.addModule(workletUrl);
+      this.node = new Node(ctx, { wasmBinary, maxChannels: 1 });
       const out = ctx.createMediaStreamDestination();
       this.node.connect(out);
       this.processedTrack = out.stream.getAudioTracks()[0];
@@ -163,12 +169,14 @@ function micTrack(): LocalAudioTrack | undefined {
 
 /** Brings the mic track in line with the setting. Runs one at a time. */
 function schedule(): void {
-  chain = chain.then(apply).catch((e) => {
+  const lkRoom = room;
+  chain = chain.then(async () => apply(lkRoom)).catch((e) => {
     logger.warn("Noise filter: could not apply", e);
   });
 }
 
-async function apply(): Promise<void> {
+async function apply(lkRoom: LivekitRoom | undefined): Promise<void> {
+  if (!lkRoom || room !== lkRoom) return;
   const track = micTrack();
   if (!track) return; // no mic yet; LocalTrackPublished schedules us again
   const mode = noiseFilter.getValue();
@@ -176,15 +184,36 @@ async function apply(): Promise<void> {
 
   let strong = mode === "strong" && strongFilterSupported();
   if (strong && !ours) {
+    let processor: RnnoiseProcessor | undefined;
     try {
-      await track.setProcessor(new RnnoiseProcessor());
+      filter ??= loadFilter().catch((error) => {
+        filter = undefined;
+        throw error;
+      });
+      const assets = await filter;
+      // A different setting, room or mic may now be waiting in the queue.
+      if (
+        room !== lkRoom ||
+        micTrack() !== track ||
+        noiseFilter.getValue() !== mode
+      ) return;
+      processor = new RnnoiseProcessor(assets);
+      await track.setProcessor(processor);
     } catch (e) {
       logger.warn("Noise filter: RNNoise unavailable, using the browser's", e);
       strong = false;
-      retryOnInteraction();
     }
+    if (room !== lkRoom || micTrack() !== track) {
+      // Take our processor off the old track to close its AudioContext.
+      if (processor && (strong || track.getProcessor() === processor))
+        await track.stopProcessor().catch(() => undefined);
+      return;
+    }
+    if (noiseFilter.getValue() !== mode) return;
+    if (!strong) retryOnInteraction();
   } else if (!strong && ours) {
     await track.stopProcessor();
+    if (room !== lkRoom || micTrack() !== track) return;
   }
 
   // The browser's filter: on in "browser" mode, and as the fallback when RNNoise failed.
@@ -198,6 +227,7 @@ async function apply(): Promise<void> {
       ...(constraints as AudioCaptureOptions),
       noiseSuppression: browser,
     });
+    if (room !== lkRoom) track.stop();
   }
 }
 

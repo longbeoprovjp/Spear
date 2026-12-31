@@ -26,10 +26,10 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
-use serde::Deserialize;
-use tokio::sync::Mutex;
 use reqwest::Method;
+use serde::Deserialize;
 use serde_json::{json, Value};
+use tokio::sync::Mutex;
 
 use crate::{bots::enc, bots::Matrix, err, ApiError, AppState};
 
@@ -55,9 +55,15 @@ pub struct WatchBot {
 }
 
 impl WatchBot {
+    /// Written next to the real file first: a save that is cut off must not cost us the old list.
     async fn save_uploads(&self, uploads: &HashMap<String, Vec<String>>) {
         if let Ok(text) = serde_json::to_string(uploads) {
-            if let Err(e) = tokio::fs::write(&self.uploads_file, text).await {
+            let temp_file = self.uploads_file.with_extension("json.tmp");
+            if let Err(e) = tokio::fs::write(&temp_file, text).await {
+                eprintln!("watch: can't save {}: {e}", self.uploads_file.display());
+                return;
+            }
+            if let Err(e) = tokio::fs::rename(&temp_file, &self.uploads_file).await {
                 eprintln!("watch: can't save {}: {e}", self.uploads_file.display());
             }
         }
@@ -65,8 +71,12 @@ impl WatchBot {
 
     pub async fn load(matrix_addr: &str, dir: &str) -> Arc<Self> {
         let uploads_file = PathBuf::from(dir).join("watch-uploads.json");
-        let uploads = std::fs::read_to_string(&uploads_file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let matrix = match std::env::var("SPEAR_WATCHBOT_TOKEN").ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+        let uploads = read_uploads(&uploads_file);
+        let matrix = match std::env::var("SPEAR_WATCHBOT_TOKEN")
+            .ok()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+        {
             None => {
                 eprintln!("watch: SPEAR_WATCHBOT_TOKEN not set; empty Watch Together rooms are not deleted");
                 None
@@ -80,19 +90,63 @@ impl WatchBot {
                             signed_in = Some(m);
                             break;
                         }
-                        Err(e) if attempt == 40 => eprintln!("watch: sign-in failed, cleanup is off: {e}"),
+                        // The server answered and doesn't know the token: trying again won't help.
+                        Err(e)
+                            if e.starts_with("401 ")
+                                || e.starts_with("403 ")
+                                || e.contains("M_UNKNOWN_TOKEN") =>
+                        {
+                            eprintln!("watch: bot token refused, cleanup is off: {e}");
+                            break;
+                        }
+                        Err(e) if attempt == 40 => {
+                            eprintln!("watch: sign-in failed, cleanup is off: {e}")
+                        }
                         Err(_) => tokio::time::sleep(Duration::from_secs(3)).await,
                     }
                 }
                 signed_in
             }
         };
-        Arc::new(Self { matrix, uploads: Mutex::new(uploads), uploads_file })
+        Arc::new(Self {
+            matrix,
+            uploads: Mutex::new(uploads),
+            uploads_file,
+        })
+    }
+}
+
+/// The saved list. A file we can't use is kept as `.broken`, or the next upload would overwrite it.
+fn read_uploads(file: &std::path::Path) -> HashMap<String, Vec<String>> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => match serde_json::from_str(&text) {
+            Ok(uploads) => uploads,
+            Err(e) => {
+                eprintln!("watch: can't parse {}: {e}", file.display());
+                let broken_file = file.with_extension("json.broken");
+                if let Err(rename_error) = std::fs::rename(file, &broken_file) {
+                    eprintln!("watch: can't rename {}: {rename_error}", file.display());
+                }
+                HashMap::new()
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => HashMap::new(),
+        Err(e) => {
+            eprintln!("watch: can't read {}: {e}", file.display());
+            let broken_file = file.with_extension("json.broken");
+            if let Err(rename_error) = std::fs::rename(file, &broken_file) {
+                eprintln!("watch: can't rename {}: {rename_error}", file.display());
+            }
+            HashMap::new()
+        }
     }
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// What a watch room's call looks like right now.
@@ -153,40 +207,90 @@ fn due(state: &CallState, now: u64) -> bool {
 }
 
 fn is_watch_room(state: &[Value]) -> bool {
-    state.iter().any(|e| e["type"] == WATCH_ROOM_STATE && e["state_key"] == "")
+    state
+        .iter()
+        .any(|e| e["type"] == WATCH_ROOM_STATE && e["state_key"] == "")
 }
 
 fn is_space(state: &[Value]) -> bool {
-    state.iter().any(|e| e["type"] == "m.room.create" && e["content"]["type"] == "m.space")
+    state
+        .iter()
+        .any(|e| e["type"] == "m.room.create" && e["content"]["type"] == "m.space")
 }
 
 async fn room_state(m: &Matrix, room: &str) -> Result<Vec<Value>, String> {
-    let v = m.call(Method::GET, &format!("/rooms/{}/state", enc(room)), None).await?;
+    let v = m
+        .call(Method::GET, &format!("/rooms/{}/state", enc(room)), None)
+        .await?;
     Ok(v.as_array().cloned().unwrap_or_default())
 }
 
 async fn admin_room(m: &Matrix) -> Result<String, String> {
-    let server = m.user_id.split_once(':').map(|(_, s)| s).unwrap_or_default();
-    let v = m.call(Method::GET, &format!("/directory/room/{}", enc(&format!("#admins:{server}"))), None).await?;
-    v["room_id"].as_str().map(str::to_string).ok_or_else(|| "no #admins room".into())
+    let server = m
+        .user_id
+        .split_once(':')
+        .map(|(_, s)| s)
+        .unwrap_or_default();
+    let v = m
+        .call(
+            Method::GET,
+            &format!("/directory/room/{}", enc(&format!("#admins:{server}"))),
+            None,
+        )
+        .await?;
+    v["room_id"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| "no #admins room".into())
 }
 
 /// Accept invites to watch rooms and spaces; leave any other room the bot was invited to.
 async fn accept_invites(m: &Matrix, admin: Option<&str>) {
     let filter = r#"{"room":{"timeline":{"limit":1},"state":{"types":[]},"ephemeral":{"types":[]},"account_data":{"types":[]}},"presence":{"types":[]},"account_data":{"types":[]}}"#;
-    let Ok(sync) = m.call(Method::GET, &format!("/sync?timeout=0&filter={}", enc(filter)), None).await else { return };
-    let Some(invites) = sync["rooms"]["invite"].as_object() else { return };
+    let Ok(sync) = m
+        .call(
+            Method::GET,
+            &format!("/sync?timeout=0&filter={}", enc(filter)),
+            None,
+        )
+        .await
+    else {
+        return;
+    };
+    let Some(invites) = sync["rooms"]["invite"].as_object() else {
+        return;
+    };
     for room in invites.keys() {
         if Some(room.as_str()) == admin {
             // make-user-admin invites the bot here; it needs to be in to send ban-room.
-            if let Err(e) = m.call(Method::POST, &format!("/join/{}", enc(room)), Some(json!({}))).await {
+            if let Err(e) = m
+                .call(
+                    Method::POST,
+                    &format!("/join/{}", enc(room)),
+                    Some(json!({})),
+                )
+                .await
+            {
                 eprintln!("watch: can't join the admin room: {e}");
             }
             continue;
         }
-        if let Err(e) = m.call(Method::POST, &format!("/join/{}", enc(room)), Some(json!({}))).await {
+        if let Err(e) = m
+            .call(
+                Method::POST,
+                &format!("/join/{}", enc(room)),
+                Some(json!({})),
+            )
+            .await
+        {
             eprintln!("watch: can't join {room}: {e}");
-            let _ = m.call(Method::POST, &format!("/rooms/{}/leave", enc(room)), Some(json!({}))).await;
+            let _ = m
+                .call(
+                    Method::POST,
+                    &format!("/rooms/{}/leave", enc(room)),
+                    Some(json!({})),
+                )
+                .await;
             continue;
         }
         let state = room_state(m, room).await.unwrap_or_default();
@@ -195,21 +299,51 @@ async fn accept_invites(m: &Matrix, admin: Option<&str>) {
         } else if is_space(&state) {
             eprintln!("watch: joined space {room}");
         } else {
-            let _ = m.call(Method::POST, &format!("/rooms/{}/leave", enc(room)), Some(json!({}))).await;
-            let _ = m.call(Method::POST, &format!("/rooms/{}/forget", enc(room)), Some(json!({}))).await;
+            let _ = m
+                .call(
+                    Method::POST,
+                    &format!("/rooms/{}/leave", enc(room)),
+                    Some(json!({})),
+                )
+                .await;
+            let _ = m
+                .call(
+                    Method::POST,
+                    &format!("/rooms/{}/forget", enc(room)),
+                    Some(json!({})),
+                )
+                .await;
         }
     }
 }
 
-async fn admin_command(m: &Matrix, admin: &str, txn: &mut u64, command: String) -> Result<(), String> {
+async fn admin_command(
+    m: &Matrix,
+    admin: &str,
+    txn: &mut u64,
+    command: String,
+) -> Result<(), String> {
     *txn += 1;
     let body = json!({ "msgtype": "m.text", "body": command });
-    m.call(Method::PUT, &format!("/rooms/{}/send/m.room.message/watchclean{}", enc(admin), *txn), Some(body)).await.map(|_| ())
+    m.call(
+        Method::PUT,
+        &format!(
+            "/rooms/{}/send/m.room.message/watchclean{}",
+            enc(admin),
+            *txn
+        ),
+        Some(body),
+    )
+    .await
+    .map(|_| ())
 }
 
 /// Local users joined to the room, except the bot.
 fn joined_people(state: &[Value], bot: &str) -> Vec<String> {
-    let local = bot.split_once(':').map(|(_, s)| format!(":{s}")).unwrap_or_default();
+    let local = bot
+        .split_once(':')
+        .map(|(_, s)| format!(":{s}"))
+        .unwrap_or_default();
     state
         .iter()
         .filter(|e| e["type"] == "m.room.member" && e["content"]["membership"] == "join")
@@ -224,7 +358,14 @@ fn joined_people(state: &[Value], bot: &str) -> Vec<String> {
 /// were never told and kept showing it.)
 async fn empty_room(m: &Matrix, room: &str, state: &[Value], admin: &str, txn: &mut u64) {
     for user in joined_people(state, &m.user_id) {
-        if let Err(e) = admin_command(m, admin, txn, format!("!admin users force-leave-room {user} {room}")).await {
+        if let Err(e) = admin_command(
+            m,
+            admin,
+            txn,
+            format!("!admin users force-leave-room {user} {room}"),
+        )
+        .await
+        {
             eprintln!("watch: couldn't remove {user} from {room}: {e}");
         }
     }
@@ -232,41 +373,107 @@ async fn empty_room(m: &Matrix, room: &str, state: &[Value], admin: &str, txn: &
 
 /// Step 2: out of its space (if the bot moderates it), then ban: blocks rejoining and removes
 /// the bot too.
-async fn close_room(m: &Matrix, room: &str, state: &[Value], admin: &str, txn: &mut u64) -> Result<(), String> {
-    for parent in state.iter().filter(|e| e["type"] == "m.space.parent").filter_map(|e| e["state_key"].as_str()) {
+async fn close_room(
+    m: &Matrix,
+    room: &str,
+    state: &[Value],
+    admin: &str,
+    txn: &mut u64,
+) -> Result<(), String> {
+    for parent in state
+        .iter()
+        .filter(|e| e["type"] == "m.space.parent")
+        .filter_map(|e| e["state_key"].as_str())
+    {
         let path = format!("/rooms/{}/state/m.space.child/{}", enc(parent), enc(room));
         if let Err(e) = m.call(Method::PUT, &path, Some(json!({}))).await {
             eprintln!("watch: couldn't take {room} out of space {parent}: {e}");
         }
     }
-    admin_command(m, admin, txn, format!("!admin rooms moderation ban-room {room}")).await
+    admin_command(
+        m,
+        admin,
+        txn,
+        format!("!admin rooms moderation ban-room {room}"),
+    )
+    .await
 }
 
 /// Time between making everyone leave and banning the room, so the leaves reach people's apps.
 const LEAVE_WAIT: Duration = Duration::from_secs(15);
 
+/// Marks a deleted room's leftover files in the uploads list. The bot not being in a room is no proof
+/// that the room is gone: its videos may still be playing.
+const GONE: &str = "gone ";
+
+fn failed_uploads(results: Vec<(String, Result<(), String>)>) -> Vec<String> {
+    results
+        .into_iter()
+        .filter_map(|(mxc, result)| result.is_err().then_some(mxc))
+        .collect()
+}
+
 /// Step 3: delete the videos uploaded into the room.
 async fn delete_uploads(bot: &WatchBot, m: &Matrix, room: &str, admin: &str, txn: &mut u64) {
     let mut uploads = bot.uploads.lock().await;
-    let Some(list) = uploads.remove(room) else { return };
-    for mxc in &list {
-        if let Err(e) = admin_command(m, admin, txn, format!("!admin media delete --mxc {mxc}")).await {
+    let Some(list) = uploads.remove(room) else {
+        return;
+    };
+    let total = list.len();
+    let mut results = Vec::with_capacity(total);
+    for mxc in list {
+        let result = admin_command(m, admin, txn, format!("!admin media delete --mxc {mxc}")).await;
+        if let Err(e) = &result {
             eprintln!("watch: couldn't delete {mxc}: {e}");
         }
+        results.push((mxc, result));
     }
-    eprintln!("watch: deleted {} uploaded file(s) of {room}", list.len());
+    let failed = failed_uploads(results);
+    eprintln!(
+        "watch: deleted {} uploaded file(s) of {room}",
+        total - failed.len()
+    );
+    if !failed.is_empty() {
+        let gone = format!("{GONE}{}", room.trim_start_matches(GONE));
+        uploads.entry(gone).or_default().extend(failed);
+    }
     bot.save_uploads(&uploads).await;
 }
 
-async fn tick(bot: &WatchBot, m: &Matrix, admin: &str, leaving: &mut HashMap<String, Instant>, tried: &mut HashMap<String, Instant>, txn: &mut u64) {
+async fn tick(
+    bot: &WatchBot,
+    m: &Matrix,
+    admin: &str,
+    leaving: &mut HashMap<String, Instant>,
+    tried: &mut HashMap<String, Instant>,
+    txn: &mut u64,
+) {
     accept_invites(m, Some(admin)).await;
-    let Ok(joined) = m.call(Method::GET, "/joined_rooms", None).await else { return };
+    let Ok(joined) = m.call(Method::GET, "/joined_rooms", None).await else {
+        return;
+    };
+    // Rooms that are gone, with files that couldn't be deleted then.
+    let pending: Vec<String> = bot
+        .uploads
+        .lock()
+        .await
+        .keys()
+        .filter(|key| key.starts_with(GONE))
+        .cloned()
+        .collect();
     let now = now_ms();
-    for room in joined["joined_rooms"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+    for room in joined["joined_rooms"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
         if room == admin {
             continue;
         }
-        let Ok(state) = room_state(m, room).await else { continue };
+        let Ok(state) = room_state(m, room).await else {
+            continue;
+        };
         if !is_watch_room(&state) {
             continue;
         }
@@ -298,6 +505,9 @@ async fn tick(bot: &WatchBot, m: &Matrix, admin: &str, leaving: &mut HashMap<Str
             Some(_) => {}
         }
     }
+    for room in pending {
+        delete_uploads(bot, m, &room, admin, txn).await;
+    }
 }
 
 pub fn spawn(bot: Arc<WatchBot>) {
@@ -323,9 +533,14 @@ pub fn spawn(bot: Arc<WatchBot>) {
 }
 
 /// GET /api/watch/bot: the account the Watch page invites into watch rooms (null when off).
-pub async fn bot(State(app): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn bot(
+    State(app): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     app.auth.authorize(&headers).await?;
-    Ok(Json(json!({ "user_id": app.watch.matrix.as_ref().map(|m| m.user_id.clone()) })))
+    Ok(Json(
+        json!({ "user_id": app.watch.matrix.as_ref().map(|m| m.user_id.clone()) }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -338,24 +553,56 @@ pub struct UploadReport {
 fn local_mxc(mxc: &str, server: &str) -> bool {
     mxc.strip_prefix("mxc://")
         .and_then(|rest| rest.split_once('/'))
-        .is_some_and(|(s, id)| s == server && !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .is_some_and(|(s, id)| {
+            s == server
+                && !id.is_empty()
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        })
 }
 
 /// POST /api/watch/uploads {room_id, mxc}: the Watch page reports a video it uploaded into a
 /// watch room, so the file is deleted along with the room. The reporter must be in that room.
-pub async fn report_upload(State(app): State<Arc<AppState>>, headers: HeaderMap, Json(r): Json<UploadReport>) -> Result<StatusCode, ApiError> {
+pub async fn report_upload(
+    State(app): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(r): Json<UploadReport>,
+) -> Result<StatusCode, ApiError> {
     let user = app.auth.authorize(&headers).await?;
     let bot = &app.watch;
-    let Some(m) = bot.matrix.as_ref() else { return Ok(StatusCode::NO_CONTENT) };
-    let server = m.user_id.split_once(':').map(|(_, s)| s).unwrap_or_default();
+    let Some(m) = bot.matrix.as_ref() else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    let server = m
+        .user_id
+        .split_once(':')
+        .map(|(_, s)| s)
+        .unwrap_or_default();
     if !local_mxc(&r.mxc, server) {
         return Err(err(StatusCode::BAD_REQUEST, "not a file on this server"));
     }
     let room = enc(&r.room_id);
-    let watch = m.call(Method::GET, &format!("/rooms/{room}/state/{}/", enc(WATCH_ROOM_STATE)), None).await.is_ok();
-    let member = m.call(Method::GET, &format!("/rooms/{room}/state/m.room.member/{}", enc(&user)), None).await;
+    let watch = m
+        .call(
+            Method::GET,
+            &format!("/rooms/{room}/state/{}/", enc(WATCH_ROOM_STATE)),
+            None,
+        )
+        .await
+        .is_ok();
+    let member = m
+        .call(
+            Method::GET,
+            &format!("/rooms/{room}/state/m.room.member/{}", enc(&user)),
+            None,
+        )
+        .await;
     if !watch || !member.is_ok_and(|c| c["membership"] == "join") {
-        return Err(err(StatusCode::FORBIDDEN, "not a watch room you're in, or the cleanup bot isn't in it yet"));
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "not a watch room you're in, or the cleanup bot isn't in it yet",
+        ));
     }
     let mut uploads = bot.uploads.lock().await;
     let list = uploads.entry(r.room_id).or_default();
@@ -370,6 +617,113 @@ pub async fn report_upload(State(app): State<Arc<AppState>>, headers: HeaderMap,
 mod tests {
     use super::*;
 
+    fn test_dir() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "watch-uploads-test-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn watch_bot(uploads_file: PathBuf) -> WatchBot {
+        WatchBot {
+            matrix: None,
+            uploads: Mutex::new(HashMap::new()),
+            uploads_file,
+        }
+    }
+
+    #[test]
+    fn missing_uploads_file_returns_empty_map() {
+        let dir = test_dir();
+        let file = dir.join("watch-uploads.json");
+        assert!(read_uploads(&file).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn valid_uploads_file_is_read() {
+        let dir = test_dir();
+        let file = dir.join("watch-uploads.json");
+        let uploads = HashMap::from([("room".to_string(), vec!["mxc://h/a".to_string()])]);
+        std::fs::write(&file, serde_json::to_string(&uploads).unwrap()).unwrap();
+        assert_eq!(read_uploads(&file), uploads);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn cut_off_uploads_json_is_preserved_as_broken_file() {
+        let dir = test_dir();
+        let file = dir.join("watch-uploads.json");
+        let content = r#"{"room":["mxc://h/a"]"#;
+        std::fs::write(&file, content).unwrap();
+        assert!(read_uploads(&file).is_empty());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("watch-uploads.json.broken")).unwrap(),
+            content
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn wrong_shape_uploads_json_is_preserved_as_broken_file() {
+        let dir = test_dir();
+        let file = dir.join("watch-uploads.json");
+        let content = "[1,2]";
+        std::fs::write(&file, content).unwrap();
+        assert!(read_uploads(&file).is_empty());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("watch-uploads.json.broken")).unwrap(),
+            content
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_upload_save_leaves_old_file_unchanged() {
+        let dir = test_dir();
+        let file = dir.join("watch-uploads.json");
+        let old_content = r#"{"old":["mxc://h/old"]}"#;
+        std::fs::write(&file, old_content).unwrap();
+        std::fs::create_dir(file.with_extension("json.tmp")).unwrap();
+        let bot = watch_bot(file.clone());
+        bot.save_uploads(&HashMap::from([(
+            "new".to_string(),
+            vec!["mxc://h/new".to_string()],
+        )]))
+        .await;
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), old_content);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn good_upload_save_can_be_read_back() {
+        let dir = test_dir();
+        let file = dir.join("watch-uploads.json");
+        let bot = watch_bot(file.clone());
+        let uploads = HashMap::from([("room".to_string(), vec!["mxc://h/a".to_string()])]);
+        bot.save_uploads(&uploads).await;
+        assert_eq!(read_uploads(&file), uploads);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_failed_uploads_stay() {
+        let results = vec![
+            ("mxc://h/a".to_string(), Ok(())),
+            ("mxc://h/b".to_string(), Err("timeout".to_string())),
+            ("mxc://h/c".to_string(), Ok(())),
+            ("mxc://h/d".to_string(), Err("unavailable".to_string())),
+        ];
+        assert_eq!(failed_uploads(results), vec!["mxc://h/b", "mxc://h/d"]);
+        assert!(failed_uploads(vec![("mxc://h/a".to_string(), Ok(()))]).is_empty());
+    }
+
     fn member(ts: u64, content: Value) -> Value {
         json!({ "type": CALL_MEMBER, "state_key": "_@a:x_DEV", "origin_server_ts": ts, "content": content })
     }
@@ -377,27 +731,56 @@ mod tests {
     #[test]
     fn call_states() {
         let create = json!({ "type": "m.room.create", "state_key": "", "origin_server_ts": 1_000, "content": {} });
-        assert_eq!(call_state(std::slice::from_ref(&create), 5_000), CallState::NeverUsed(1_000));
+        assert_eq!(
+            call_state(std::slice::from_ref(&create), 5_000),
+            CallState::NeverUsed(1_000)
+        );
         // In the call: created at 2000, expires 180 s later.
-        let live = member(2_000, json!({ "created_ts": 2_000, "expires": 180_000, "device_id": "D" }));
-        assert_eq!(call_state(&[create.clone(), live.clone()], 100_000), CallState::Active);
+        let live = member(
+            2_000,
+            json!({ "created_ts": 2_000, "expires": 180_000, "device_id": "D" }),
+        );
+        assert_eq!(
+            call_state(&[create.clone(), live.clone()], 100_000),
+            CallState::Active
+        );
         // Tab crashed: expired at 182 000.
-        assert_eq!(call_state(&[create.clone(), live], 500_000), CallState::EmptySince(182_000));
+        assert_eq!(
+            call_state(&[create.clone(), live], 500_000),
+            CallState::EmptySince(182_000)
+        );
         // Hung up cleanly at 9000.
         let left = member(9_000, json!({}));
-        assert_eq!(call_state(&[create.clone(), left.clone()], 10_000), CallState::EmptySince(9_000));
-        assert!(!due(&CallState::EmptySince(9_000), 9_000 + EMPTY_GRACE_MS - 1));
+        assert_eq!(
+            call_state(&[create.clone(), left.clone()], 10_000),
+            CallState::EmptySince(9_000)
+        );
+        assert!(!due(
+            &CallState::EmptySince(9_000),
+            9_000 + EMPTY_GRACE_MS - 1
+        ));
         assert!(due(&CallState::EmptySince(9_000), 9_000 + EMPTY_GRACE_MS));
-        assert!(!due(&CallState::NeverUsed(1_000), 1_000 + UNUSED_GRACE_MS - 1));
+        assert!(!due(
+            &CallState::NeverUsed(1_000),
+            1_000 + UNUSED_GRACE_MS - 1
+        ));
         // Renewed membership: created long ago, expiry pushed forward.
         let renewed = member(50_000, json!({ "created_ts": 2_000, "expires": 900_000 }));
-        assert_eq!(call_state(&[create, left, renewed], 800_000), CallState::Active);
+        assert_eq!(
+            call_state(&[create, left, renewed], 800_000),
+            CallState::Active
+        );
     }
 
     #[test]
     fn people_to_remove() {
         let m = |u: &str, ms: &str| json!({ "type": "m.room.member", "state_key": u, "content": { "membership": ms } });
-        let state = [m("@a:h", "join"), m("@b:h", "leave"), m("@bot:h", "join"), m("@r:other", "join")];
+        let state = [
+            m("@a:h", "join"),
+            m("@b:h", "leave"),
+            m("@bot:h", "join"),
+            m("@r:other", "join"),
+        ];
         assert_eq!(joined_people(&state, "@bot:h"), vec!["@a:h".to_string()]);
     }
 
@@ -412,9 +795,17 @@ mod tests {
 
     #[test]
     fn marker() {
-        assert!(is_watch_room(&[json!({ "type": WATCH_ROOM_STATE, "state_key": "", "content": { "v": 1 } })]));
-        assert!(!is_watch_room(&[json!({ "type": "m.room.name", "state_key": "", "content": {} })]));
-        assert!(is_space(&[json!({ "type": "m.room.create", "state_key": "", "content": { "type": "m.space" } })]));
-        assert!(!is_space(&[json!({ "type": "m.room.create", "state_key": "", "content": {} })]));
+        assert!(is_watch_room(&[
+            json!({ "type": WATCH_ROOM_STATE, "state_key": "", "content": { "v": 1 } })
+        ]));
+        assert!(!is_watch_room(&[
+            json!({ "type": "m.room.name", "state_key": "", "content": {} })
+        ]));
+        assert!(is_space(&[
+            json!({ "type": "m.room.create", "state_key": "", "content": { "type": "m.space" } })
+        ]));
+        assert!(!is_space(&[
+            json!({ "type": "m.room.create", "state_key": "", "content": {} })
+        ]));
     }
 }

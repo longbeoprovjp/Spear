@@ -1,0 +1,29 @@
+diff --git a/src/app/features/room/hooks/useEscToRead.ts b/src/app/features/room/hooks/useEscToRead.ts
+index 9d6a9e8..d3fab9f 100644
+--- a/src/app/features/room/hooks/useEscToRead.ts
++++ b/src/app/features/room/hooks/useEscToRead.ts
+@@ -1,5 +1,5 @@
+ import { MutableRefObject, useCallback } from 'react';
+-import { isKeyHotkey } from 'is-hotkey';
++import { isKeyFor } from '../../../plugins/spear/keybinds';
+ import { useClient } from '../../../hooks/useClient';
+ import { useRoom } from '../../../hooks/useRoom';
+ import { useKeyDown } from '../../../hooks/useKeyDown';
+@@ -13,7 +13,7 @@ export const useEscToReadRoom = (
+     window,
+     useCallback(
+       (evt) => {
+-        if (!isKeyHotkey('escape', evt)) return;
++        if (!isKeyFor('markRead', evt)) return;
+         if (editableActiveElement()) return;
+ 
+         if (!threadFocusRef.current) {
+@@ -36,7 +36,7 @@ export const useEscToReadThread = (
+     window,
+     useCallback(
+       (evt) => {
+-        if (!isKeyHotkey('escape', evt)) return;
++        if (!isKeyFor('markRead', evt)) return;
+         if (editableActiveElement()) return;
+ 
+         if (threadFocusRef.current) {

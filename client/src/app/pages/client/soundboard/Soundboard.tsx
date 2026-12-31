@@ -17,14 +17,17 @@ import {
   toRem,
 } from 'folds';
 import { SpearSidePage } from '../SpearSidePage';
-import { useMatrixClient } from '../../../hooks/useMatrixClient';
+import { SearchField, UploaderFilter } from '../SpearFilter';
+import { useClient } from '../../../hooks/useClient';
 import { getMxIdLocalPart } from '../../../utils/matrix';
+import { nameMatches, uploadersOf } from '../../../plugins/spear/nameFilter';
 import {
   deleteSound,
   getSoundBytes,
   listSounds,
   MAX_SOUND_SECONDS,
   measureAudio,
+  savedSounds,
   Sound,
   SoundList,
   uploadSound,
@@ -33,7 +36,7 @@ import {
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function UploadForm({ maxBytes, onUploaded }: { maxBytes: number; onUploaded: () => void }) {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File>();
   const [name, setName] = useState('');
@@ -152,6 +155,8 @@ const noHover = typeof window !== 'undefined' && window.matchMedia('(hover: none
 
 /** The clip playing right now (one at a time), so starting another stops it. */
 let current: { audio: HTMLAudioElement; stop: () => void } | undefined;
+/** Number of the newest click: a clip that finishes loading after a newer click must not start. */
+let latest = 0;
 
 function SoundTile({
   sound,
@@ -162,11 +167,12 @@ function SoundTile({
   canDelete: boolean;
   onDeleted: () => void;
 }) {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const mine = useRef<HTMLAudioElement>();
+  const ticketRef = useRef(0);
   // The tile shows just the name and play button; delete appears on hover or keyboard focus
   // (always on touch screens, which can't hover).
   const [hovered, setHovered] = useState(false);
@@ -175,6 +181,7 @@ function SoundTile({
   // Leaving the page (or the sound being deleted) stops this tile's clip, never another tile's.
   useEffect(
     () => () => {
+      if (ticketRef.current === latest) latest += 1;
       if (current && current.audio === mine.current) current.stop();
     },
     []
@@ -182,13 +189,18 @@ function SoundTile({
 
   const toggle = async () => {
     if (playing) {
+      if (ticketRef.current === latest) latest += 1;
       current?.stop();
       return;
     }
     current?.stop();
     setError(undefined);
+    latest += 1;
+    const ticket = latest;
+    ticketRef.current = ticket;
     try {
       const buf = await getSoundBytes(mx, sound.id);
+      if (ticket !== latest) return;
       const url = URL.createObjectURL(new Blob([buf], { type: sound.mime }));
       const audio = new Audio(url);
       const stop = () => {
@@ -203,8 +215,10 @@ function SoundTile({
       setPlaying(true);
       await audio.play();
     } catch (e) {
-      setPlaying(false);
-      setError(errText(e));
+      if (ticket === latest) {
+        current?.stop();
+        setError(errText(e));
+      }
     }
   };
 
@@ -309,15 +323,30 @@ function SoundTile({
 }
 
 export function Soundboard() {
-  const mx = useMatrixClient();
-  const [data, setData] = useState<SoundList>();
+  const mx = useClient();
+  const [data, setData] = useState<SoundList | undefined>(() => savedSounds(mx));
+  const [query, setQuery] = useState('');
+  const [uploader, setUploader] = useState('');
   const [error, setError] = useState<string>();
 
+  const uploaders = uploadersOf(data?.sounds ?? []);
+  const selected = uploaders.includes(uploader) ? uploader : '';
+  const sounds = data?.sounds.filter(
+    (s) => nameMatches(s.name, query) && (!selected || s.uploader === selected)
+  );
+
+  // Only the newest answer counts: after a delete, an older one would show the sound again.
+  const request = useRef(0);
   const refresh = useCallback(async () => {
+    request.current += 1;
+    const ticket = request.current;
     try {
-      setData(await listSounds(mx));
+      const list = await listSounds(mx);
+      if (ticket !== request.current) return;
+      setData(list);
       setError(undefined);
     } catch (e) {
+      if (ticket !== request.current) return;
       setError(errText(e));
     }
   }, [mx]);
@@ -353,6 +382,28 @@ export function Soundboard() {
           </Text>
         )}
         {data && data.sounds.length > 0 && (
+          <Box gap="200" wrap="Wrap" alignItems="Center">
+            <Box
+              grow="Yes"
+              direction="Column"
+              style={{ minWidth: toRem(180), maxWidth: toRem(320) }}
+            >
+              <SearchField label="Search sounds" value={query} onChange={setQuery} />
+            </Box>
+            <UploaderFilter
+              uploaders={uploaders}
+              me={data.me}
+              value={selected}
+              onChange={setUploader}
+            />
+          </Box>
+        )}
+        {data && data.sounds.length > 0 && sounds?.length === 0 && (
+          <Text size="T200" priority="300">
+            No sounds match.
+          </Text>
+        )}
+        {data && sounds && sounds.length > 0 && (
           <div
             style={{
               display: 'grid',
@@ -360,7 +411,7 @@ export function Soundboard() {
               gap: config.space.S300,
             }}
           >
-            {data.sounds.map((s) => (
+            {sounds.map((s) => (
               <SoundTile
                 key={s.id}
                 sound={s}

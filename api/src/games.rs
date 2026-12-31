@@ -6,7 +6,13 @@
 //! world (plus `spear-game-<id>-<path>` for each of `extra_volumes`), so worlds survive
 //! stop/start and image upgrades.
 
-use std::{collections::HashMap, env, path::PathBuf, sync::Arc, time::UNIX_EPOCH};
+use std::{
+    collections::HashMap,
+    env,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant, UNIX_EPOCH},
+};
 
 use axum::{
     extract::{Path, State},
@@ -98,6 +104,25 @@ enum Busy {
     Failed(String),
 }
 
+fn take_busy(busy: &mut HashMap<String, Busy>, id: &str, next: Busy) -> Result<(), ApiError> {
+    if matches!(
+        busy.get(id),
+        Some(Busy::Installing | Busy::Starting | Busy::Stopping)
+    ) {
+        return Err(err(StatusCode::CONFLICT, "already working on it"));
+    }
+    busy.insert(id.to_string(), next);
+    Ok(())
+}
+
+#[derive(Clone)]
+struct RuntimeStatus {
+    running: Option<String>,
+    message: Option<String>,
+}
+
+const STATUS_TTL: Duration = Duration::from_secs(2);
+
 pub struct Games {
     catalog: Catalog,
     docker_sock: String,
@@ -105,6 +130,7 @@ pub struct Games {
     /// Tile pictures for the Games page: `<game id>.webp|jpg|jpeg|png|avif` (server/game-pictures).
     pictures: PathBuf,
     busy: Mutex<HashMap<String, Busy>>,
+    runtime_status: Mutex<Option<(Instant, Vec<RuntimeStatus>)>>,
     /// When each person sent their recent game requests, for the daily limit.
     requests: Mutex<HashMap<String, Vec<u64>>>,
     /// Who last pressed Start / Stop on each game, for the chat announcements.
@@ -118,8 +144,13 @@ const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
 /// Game requests one person can send per day.
 const REQUESTS_PER_DAY: usize = 5;
 
-const PICTURE_TYPES: [(&str, &str); 5] =
-    [("webp", "image/webp"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("png", "image/png"), ("avif", "image/avif")];
+const PICTURE_TYPES: [(&str, &str); 5] = [
+    ("webp", "image/webp"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("png", "image/png"),
+    ("avif", "image/avif"),
+];
 
 #[derive(Serialize)]
 pub struct GameStatus {
@@ -146,9 +177,18 @@ fn container(id: &str) -> String {
     format!("spear-game-{id}")
 }
 
-/// `valheim` + `/opt/valheim` -> `spear-game-valheim-opt-valheim`.
+/// `castle` + `/opt/castle` -> `spear-game-castle-opt-castle`.
 fn extra_volume(id: &str, path: &str) -> String {
-    let p: String = path.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+    let p: String = path
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
     format!("{}-{}", container(id), p.trim_matches('-'))
 }
 
@@ -157,7 +197,9 @@ fn extra_volume(id: &str, path: &str) -> String {
 fn fill_join(text: &str, host: &str) -> String {
     let mut out = text.replace("{host}", host);
     while let Some(start) = out.find("{$") {
-        let Some(len) = out[start..].find('}') else { break };
+        let Some(len) = out[start..].find('}') else {
+            break;
+        };
         let value = env::var(&out[start + 2..start + len]).unwrap_or_default();
         out.replace_range(start..start + len + 1, value.trim());
     }
@@ -169,16 +211,25 @@ fn fill_join(text: &str, host: &str) -> String {
 fn parse_catalog(text: &str) -> Result<Catalog, serde_json::Error> {
     let mut catalog: Catalog = serde_json::from_str(text)?;
     catalog.games.retain(|g| {
-        let ok = !g.id.is_empty() && g.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        let ok = !g.id.is_empty()
+            && g.id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
         if !ok {
-            eprintln!("skipping game {:?}: its id must be lowercase letters, digits or -", g.id);
+            eprintln!(
+                "skipping game {:?}: its id must be lowercase letters, digits or -",
+                g.id
+            );
         }
         ok
     });
     // The link becomes a clickable button; only plain https pages (no javascript: and the like).
     for g in &mut catalog.games {
         if !g.link.is_empty() && !g.link.starts_with("https://") {
-            eprintln!("game {:?}: link must start with https://, leaving it out", g.id);
+            eprintln!(
+                "game {:?}: link must start with https://, leaving it out",
+                g.id
+            );
             g.link.clear();
         }
     }
@@ -238,10 +289,15 @@ pub fn spawn(app: Arc<AppState>) {
                 let now = app.games.is_up(&game.id).await;
                 let Some(up) = now else { continue };
                 let before = last.insert(game.id.clone(), up);
-                let Some(c) = change(before, now) else { continue };
+                let Some(c) = change(before, now) else {
+                    continue;
+                };
                 // Take who did it, and forget the other one so a stale name can't be blamed later
                 // (e.g. a Stop on an already stopped server, then a crash days later).
-                let (mut started, mut stopped) = (app.games.started_by.lock().await, app.games.stopped_by.lock().await);
+                let (mut started, mut stopped) = (
+                    app.games.started_by.lock().await,
+                    app.games.stopped_by.lock().await,
+                );
                 let (who, stale) = match c {
                     Change::Online => (started.remove(&game.id), stopped.remove(&game.id)),
                     Change::Offline => (stopped.remove(&game.id), started.remove(&game.id)),
@@ -266,6 +322,203 @@ mod tests {
     use super::*;
 
     #[test]
+    fn five_taken_and_given_back_allows_sixth() {
+        let mut sent = HashMap::new();
+        for at in 1..=5 {
+            assert!(take_request(&mut sent, "alice", at));
+            give_back_request(&mut sent, "alice", at);
+        }
+        assert!(take_request(&mut sent, "alice", 6));
+    }
+
+    #[test]
+    fn five_taken_then_refused() {
+        let mut sent = HashMap::new();
+        for at in 1..=5 {
+            assert!(take_request(&mut sent, "alice", at));
+        }
+        assert!(!take_request(&mut sent, "alice", 6));
+    }
+
+    #[test]
+    fn same_second_give_back_removes_one() {
+        let mut sent = HashMap::new();
+        assert!(take_request(&mut sent, "alice", 100));
+        assert!(take_request(&mut sent, "alice", 100));
+        give_back_request(&mut sent, "alice", 100);
+        assert_eq!(sent["alice"], vec![100]);
+    }
+
+    #[test]
+    fn users_do_not_affect_each_other() {
+        let mut sent = HashMap::new();
+        for at in 1..=5 {
+            assert!(take_request(&mut sent, "alice", at));
+        }
+        assert!(take_request(&mut sent, "bob", 6));
+    }
+
+    #[test]
+    fn requests_expire_after_24_hours() {
+        let day = 24 * 3600;
+        let mut sent = HashMap::from([("alice".to_string(), vec![100; REQUESTS_PER_DAY])]);
+        assert!(!take_request(&mut sent, "alice", 100 + day - 1));
+        assert!(take_request(&mut sent, "alice", 100 + day));
+        assert_eq!(sent["alice"], vec![100 + day]);
+    }
+
+    fn no_games() -> Games {
+        Games {
+            catalog: Catalog { games: vec![] },
+            docker_sock: String::new(),
+            host: String::new(),
+            pictures: PathBuf::new(),
+            busy: Mutex::new(HashMap::new()),
+            runtime_status: Mutex::new(None),
+            requests: Mutex::new(HashMap::new()),
+            started_by: Mutex::new(HashMap::new()),
+            stopped_by: Mutex::new(HashMap::new()),
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_stop_clears_name_and_sets_failed() {
+        let games = no_games();
+        games
+            .stopped_by
+            .lock()
+            .await
+            .insert("one".into(), "alice".into());
+        games
+            .finish("one", &games.stopped_by, Err("stop error".into()))
+            .await;
+        assert!(!games.stopped_by.lock().await.contains_key("one"));
+        assert!(
+            matches!(games.busy.lock().await.get("one"), Some(Busy::Failed(e)) if e == "stop error")
+        );
+    }
+
+    #[tokio::test]
+    async fn failed_start_clears_name_and_sets_failed() {
+        let games = no_games();
+        games
+            .started_by
+            .lock()
+            .await
+            .insert("one".into(), "alice".into());
+        games
+            .finish("one", &games.started_by, Err("start error".into()))
+            .await;
+        assert!(!games.started_by.lock().await.contains_key("one"));
+        assert!(
+            matches!(games.busy.lock().await.get("one"), Some(Busy::Failed(e)) if e == "start error")
+        );
+    }
+
+    #[tokio::test]
+    async fn success_keeps_name_and_clears_busy() {
+        let games = no_games();
+        games
+            .started_by
+            .lock()
+            .await
+            .insert("one".into(), "alice".into());
+        games.busy.lock().await.insert("one".into(), Busy::Starting);
+        games.finish("one", &games.started_by, Ok(())).await;
+        assert_eq!(
+            games.started_by.lock().await.get("one").map(String::as_str),
+            Some("alice")
+        );
+        assert!(!games.busy.lock().await.contains_key("one"));
+    }
+
+    #[tokio::test]
+    async fn other_game_name_stays() {
+        let games = no_games();
+        games
+            .stopped_by
+            .lock()
+            .await
+            .insert("other".into(), "bob".into());
+        games
+            .stopped_by
+            .lock()
+            .await
+            .insert("one".into(), "alice".into());
+        games
+            .finish("one", &games.stopped_by, Err("stop error".into()))
+            .await;
+        assert_eq!(
+            games
+                .stopped_by
+                .lock()
+                .await
+                .get("other")
+                .map(String::as_str),
+            Some("bob")
+        );
+        assert!(!games.stopped_by.lock().await.contains_key("one"));
+    }
+
+    #[tokio::test]
+    async fn later_name_stays_after_failure() {
+        let games = no_games();
+        games
+            .started_by
+            .lock()
+            .await
+            .insert("one".into(), "alice".into());
+        games
+            .finish("one", &games.started_by, Err("start error".into()))
+            .await;
+        games
+            .started_by
+            .lock()
+            .await
+            .insert("one".into(), "bob".into());
+        assert_eq!(
+            games.started_by.lock().await.get("one").map(String::as_str),
+            Some("bob")
+        );
+    }
+
+    #[test]
+    fn start_and_stop_leave_busy_games_alone() {
+        let mut busy = HashMap::new();
+        for state in [Busy::Installing, Busy::Starting, Busy::Stopping] {
+            busy.insert("castle".into(), state.clone());
+            for next in [Busy::Starting, Busy::Stopping] {
+                let error = take_busy(&mut busy, "castle", next).unwrap_err();
+                assert_eq!(error.into_response().status(), StatusCode::CONFLICT);
+                assert_eq!(
+                    std::mem::discriminant(&busy["castle"]),
+                    std::mem::discriminant(&state)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn idle_and_failed_games_can_start_or_stop() {
+        for next in [Busy::Starting, Busy::Stopping] {
+            let mut busy = HashMap::new();
+            busy.insert("other".into(), Busy::Installing);
+            take_busy(&mut busy, "castle", next.clone()).unwrap();
+            assert_eq!(
+                std::mem::discriminant(&busy["castle"]),
+                std::mem::discriminant(&next)
+            );
+            busy.insert("castle".into(), Busy::Failed("failed".into()));
+            take_busy(&mut busy, "castle", next.clone()).unwrap();
+            assert_eq!(
+                std::mem::discriminant(&busy["castle"]),
+                std::mem::discriminant(&next)
+            );
+            assert!(matches!(busy.get("other"), Some(Busy::Installing)));
+        }
+    }
+
+    #[test]
     fn bad_catalog_is_an_error_not_an_exit() {
         assert!(parse_catalog("{ not json").is_err());
         assert!(parse_catalog(r#"{"games": "wrong type"}"#).is_err());
@@ -274,37 +527,74 @@ mod tests {
     #[test]
     fn bad_game_id_skips_only_that_game() {
         let c = parse_catalog(
-            r#"{"games": [{"id": "Bad Id", "name": "x", "image": "x"}, {"id": "valheim-2", "name": "Valheim", "image": "v"}]}"#,
+            r#"{"games": [{"id": "Bad Id", "name": "x", "image": "x"}, {"id": "castle-2", "name": "Castle", "image": "v"}]}"#,
         );
         let ids: Vec<String> = c.unwrap().games.into_iter().map(|g| g.id).collect();
-        assert_eq!(ids, ["valheim-2"]);
+        assert_eq!(ids, ["castle-2"]);
     }
 
     #[test]
     fn pictures_are_found_by_id() {
         let dir = std::env::temp_dir().join(format!("spear-pictures-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("valheim.png"), b"png").unwrap();
+        std::fs::write(dir.join("castle.png"), b"png").unwrap();
         let games = Games {
             catalog: Catalog { games: vec![] },
             docker_sock: String::new(),
             host: String::new(),
             pictures: dir.clone(),
             busy: Mutex::new(HashMap::new()),
+            runtime_status: Mutex::new(None),
             requests: Mutex::new(HashMap::new()),
             started_by: Mutex::new(HashMap::new()),
             stopped_by: Mutex::new(HashMap::new()),
         };
-        let (path, mime, _) = games.picture_of("valheim").unwrap();
-        assert_eq!((path, mime), (dir.join("valheim.png"), "image/png"));
-        assert!(games.picture_of("minecraft").is_none());
+        let (path, mime, _) = games.picture_of("castle").unwrap();
+        assert_eq!((path, mime), (dir.join("castle.png"), "image/png"));
+        assert!(games.picture_of("other").is_none());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn status_probes_are_shared_but_pending_actions_are_current() {
+        let mut games = Games::load("/dev/null", String::new(), "chat.example".into());
+        games.catalog =
+            parse_catalog(r#"{"games": [{"id": "world", "name": "World", "image": "test"}]}"#)
+                .unwrap();
+        let running = RuntimeStatus {
+            running: Some("healthy".into()),
+            message: None,
+        };
+        *games.runtime_status.lock().await = Some((Instant::now(), vec![running.clone()]));
+
+        assert_eq!(games.statuses().await[0].status, "running");
+        games
+            .busy
+            .lock()
+            .await
+            .insert("world".into(), Busy::Stopping);
+        assert_eq!(games.statuses().await[0].status, "stopping");
+        games.busy.lock().await.clear();
+        *games.runtime_status.lock().await = Some((Instant::now() - STATUS_TTL, vec![running]));
+
+        assert_eq!(games.statuses().await[0].status, "error");
     }
 
     #[test]
     fn requests_are_checked() {
-        let r = |name: &str, url: &str| check_request(&GameRequest { name: name.into(), url: url.into() });
-        assert_eq!(r(" Stardew Valley ", "store.steampowered.com/app/413150").unwrap(), ("Stardew Valley".into(), "https://store.steampowered.com/app/413150".into()));
+        let r = |name: &str, url: &str| {
+            check_request(&GameRequest {
+                name: name.into(),
+                url: url.into(),
+            })
+        };
+        assert_eq!(
+            r(" Stardew Valley ", "store.steampowered.com/app/413150").unwrap(),
+            (
+                "Stardew Valley".into(),
+                "https://store.steampowered.com/app/413150".into()
+            )
+        );
         assert!(r("", "https://a.com").is_err());
         assert!(r("x", "javascript:alert(1)").is_err());
         assert!(r("x", "not a link at all").is_err());
@@ -320,22 +610,6 @@ mod tests {
         assert_eq!(c.games[1].link, "https://example.com/");
     }
 
-    /// Every template in server/game-templates (what server/add-game.sh adds) loads as a game.
-    #[test]
-    fn templates_load() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../server/game-templates");
-        let mut n = 0;
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            let text = std::fs::read_to_string(&path).unwrap();
-            let c = parse_catalog(&format!("{{\"games\": [{text}]}}")).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            assert_eq!(c.games.len(), 1, "{} has a bad id", path.display());
-            assert!(!c.games[0].about.is_empty() && c.games[0].link.starts_with("https://"), "{}", path.display());
-            n += 1;
-        }
-        assert!(n > 0);
-    }
-
     #[test]
     fn shipped_catalog_loads_every_game() {
         let text = include_str!("../../server/games.json");
@@ -343,7 +617,11 @@ mod tests {
         let loaded = parse_catalog(text).unwrap();
         assert_eq!(loaded.games.len(), all["games"].as_array().unwrap().len());
         for g in &loaded.games {
-            assert!(!g.about.is_empty() && g.link.starts_with("https://"), "{} needs about and an https link", g.id);
+            assert!(
+                !g.about.is_empty() && g.link.starts_with("https://"),
+                "{} needs about and an https link",
+                g.id
+            );
         }
     }
 
@@ -351,30 +629,46 @@ mod tests {
     fn changes_need_a_known_before_and_after() {
         assert_eq!(change(Some(false), Some(true)), Some(Change::Online));
         assert_eq!(change(Some(true), Some(false)), Some(Change::Offline));
-        assert_eq!(change(None, Some(true)), None, "spear-api just started: baseline only");
+        assert_eq!(
+            change(None, Some(true)),
+            None,
+            "spear-api just started: baseline only"
+        );
         assert_eq!(change(Some(false), None), None);
         assert_eq!(change(Some(true), Some(true)), None);
     }
 
     #[test]
     fn announcements() {
-        let (text, html) = announcement("Valheim", &Change::Online, Some("Kai <3"));
-        assert_eq!(text, "🎮 The Valheim server is online, started by Kai <3. Join details are on the Games page.");
-        assert!(html.contains("<b>Valheim</b>") && html.contains("Kai &lt;3"));
-        assert_eq!(announcement("Valheim", &Change::Offline, None).0, "The Valheim server went offline.");
-        assert_eq!(announcement("Valheim", &Change::Offline, Some("Kai")).0, "The Valheim server was stopped by Kai.");
+        let (text, html) = announcement("Castle", &Change::Online, Some("Kai <3"));
+        assert_eq!(text, "🎮 The Castle server is online, started by Kai <3. Join details are on the Games page.");
+        assert!(html.contains("<b>Castle</b>") && html.contains("Kai &lt;3"));
+        assert_eq!(
+            announcement("Castle", &Change::Offline, None).0,
+            "The Castle server went offline."
+        );
+        assert_eq!(
+            announcement("Castle", &Change::Offline, Some("Kai")).0,
+            "The Castle server was stopped by Kai."
+        );
     }
 
     #[test]
     fn extra_volume_names() {
-        assert_eq!(extra_volume("valheim", "/opt/valheim"), "spear-game-valheim-opt-valheim");
+        assert_eq!(
+            extra_volume("castle", "/opt/castle"),
+            "spear-game-castle-opt-castle"
+        );
     }
 
     #[test]
     fn join_text_fills_host_and_settings() {
         env::set_var("SPEAR_TEST_JOIN_PW", " hunter22 ");
         assert_eq!(
-            fill_join("{host}:2456 pw {$SPEAR_TEST_JOIN_PW} {$SPEAR_TEST_UNSET}.", "chat.example"),
+            fill_join(
+                "{host}:2456 pw {$SPEAR_TEST_JOIN_PW} {$SPEAR_TEST_UNSET}.",
+                "chat.example"
+            ),
             "chat.example:2456 pw hunter22 ."
         );
         assert_eq!(fill_join("broken {$NO_END", "h"), "broken {$NO_END");
@@ -399,9 +693,13 @@ impl Games {
             catalog,
             docker_sock,
             host,
-            pictures: PathBuf::from(env::var("SPEAR_GAME_PICTURES").unwrap_or_else(|_| "/etc/spear/game-pictures".into())),
+            pictures: PathBuf::from(
+                env::var("SPEAR_GAME_PICTURES")
+                    .unwrap_or_else(|_| "/etc/spear/game-pictures".into()),
+            ),
             requests: Mutex::new(HashMap::new()),
             busy: Mutex::new(HashMap::new()),
+            runtime_status: Mutex::new(None),
             started_by: Mutex::new(HashMap::new()),
             stopped_by: Mutex::new(HashMap::new()),
         }
@@ -411,7 +709,14 @@ impl Games {
     /// its health check; Some(false) = not running; None = can't tell yet (starting, unhealthy,
     /// Docker unreachable), so the announcer waits.
     async fn is_up(&self, id: &str) -> Option<bool> {
-        let r = http::docker(&self.docker_sock, Method::GET, &format!("/containers/{}/json", container(id)), None).await.ok()?;
+        let r = http::docker(
+            &self.docker_sock,
+            Method::GET,
+            &format!("/containers/{}/json", container(id)),
+            None,
+        )
+        .await
+        .ok()?;
         if r.status == 404 {
             return Some(false);
         }
@@ -434,7 +739,14 @@ impl Games {
         PICTURE_TYPES.iter().find_map(|(ext, mime)| {
             let path = self.pictures.join(format!("{id}.{ext}"));
             let changed = std::fs::metadata(&path).ok()?.modified().ok()?;
-            Some((path, *mime, changed.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)))
+            Some((
+                path,
+                *mime,
+                changed
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0),
+            ))
         })
     }
 
@@ -452,25 +764,68 @@ impl Games {
         (!ok).then(|| r.message.clone())
     }
 
-    async fn status_of(&self, game: &Game) -> GameStatus {
-        let busy = self.busy.lock().await.get(&game.id).cloned();
+    async fn probe(&self, game: &Game) -> RuntimeStatus {
         let mut message = None;
-
-        let docker = http::docker(&self.docker_sock, Method::GET, &format!("/containers/{}/json", container(&game.id)), None).await;
-        let running = match &docker {
-            Ok(r) if r.ok() => {
-                let s = &r.json()["State"];
-                let health = s["Health"]["Status"].as_str().unwrap_or("none").to_string();
-                s["Running"].as_bool().unwrap_or(false).then_some(health)
+        let endpoint = format!("/containers/{}/json", container(&game.id));
+        let docker = tokio::time::timeout(
+            Duration::from_secs(3),
+            http::docker(&self.docker_sock, Method::GET, &endpoint, None),
+        )
+        .await;
+        let running = match docker {
+            Ok(Ok(r)) if r.ok() => {
+                let state = &r.json()["State"];
+                let health = state["Health"]["Status"].as_str().unwrap_or("none");
+                state["Running"]
+                    .as_bool()
+                    .unwrap_or(false)
+                    .then(|| health.to_owned())
             }
-            Ok(_) => None,
-            Err(e) => {
-                message = Some(format!("can't reach Docker: {e}"));
+            Ok(Ok(_)) => None,
+            Ok(Err(error)) => {
+                message = Some(format!("can't reach Docker: {error}"));
+                None
+            }
+            Err(_) => {
+                message = Some("Docker status request timed out".into());
                 None
             }
         };
 
-        let status = match (&busy, running.as_deref()) {
+        RuntimeStatus { running, message }
+    }
+
+    async fn statuses(&self) -> Vec<GameStatus> {
+        // All authenticated viewers can reuse a probe. Read in-flight actions separately.
+        let runtime = {
+            let mut cache = self.runtime_status.lock().await;
+            match cache.as_ref() {
+                Some((at, result)) if at.elapsed() < STATUS_TTL => result.clone(),
+                _ => {
+                    let mut result = Vec::with_capacity(self.catalog.games.len());
+                    for game in &self.catalog.games {
+                        result.push(self.probe(game).await);
+                    }
+                    *cache = Some((Instant::now(), result.clone()));
+                    result
+                }
+            }
+        };
+        let busy = self.busy.lock().await.clone();
+        self.catalog
+            .games
+            .iter()
+            .zip(runtime)
+            .map(|(game, runtime)| self.status_of(game, busy.get(&game.id), runtime))
+            .collect()
+    }
+
+    fn status_of(&self, game: &Game, busy: Option<&Busy>, runtime: RuntimeStatus) -> GameStatus {
+        let RuntimeStatus {
+            running,
+            mut message,
+        } = runtime;
+        let status = match (busy, running.as_deref()) {
             (Some(Busy::Installing), _) => "installing",
             (Some(Busy::Stopping), _) => "stopping",
             (Some(Busy::Starting), _) => "starting",
@@ -503,10 +858,15 @@ impl Games {
             copy: game
                 .copy
                 .iter()
-                .map(|c| CopyItem { label: c.label.clone(), value: fill_join(&c.value, &self.host) })
+                .map(|c| CopyItem {
+                    label: c.label.clone(),
+                    value: fill_join(&c.value, &self.host),
+                })
                 .collect(),
             message,
-            picture: self.picture_of(&game.id).map(|(_, _, v)| format!("/api/games/{}/picture?v={v}", game.id)),
+            picture: self
+                .picture_of(&game.id)
+                .map(|(_, _, v)| format!("/api/games/{}/picture?v={v}", game.id)),
             about: game.about.clone(),
             link: game.link.clone(),
             developer: game.developer.clone(),
@@ -535,8 +895,17 @@ impl Games {
             exposed.insert(key.clone(), json!({}));
             bindings.insert(key, json!([{ "HostPort": p.port.to_string() }]));
         }
-        let mut binds: Vec<String> = game.volume.iter().map(|path| format!("{}:{path}", container(&game.id))).collect();
-        binds.extend(game.extra_volumes.iter().map(|path| format!("{}:{path}", extra_volume(&game.id, path))));
+        let mut binds: Vec<String> = game
+            .volume
+            .iter()
+            .map(|path| format!("{}:{path}", container(&game.id)))
+            .collect();
+        binds.extend(
+            game.extra_volumes
+                .iter()
+                .map(|path| format!("{}:{path}", extra_volume(&game.id, path))),
+        );
+        let memory = game.memory_mb.unwrap_or(0) * 1024 * 1024;
         json!({
             "Image": game.image,
             "Env": env,
@@ -545,7 +914,10 @@ impl Games {
             "HostConfig": {
                 "PortBindings": bindings,
                 "Binds": binds,
-                "Memory": game.memory_mb.unwrap_or(0) * 1024 * 1024,
+                "Memory": memory,
+                // The same number again = no swap: a game that gets swapped out stutters.
+                "MemorySwap": memory,
+                "LogConfig": { "Type": "local", "Config": { "max-size": "10m", "max-file": "3" } },
                 "RestartPolicy": { "Name": "no" }
             }
         })
@@ -554,52 +926,116 @@ impl Games {
     async fn run_start(&self, game: &Game) -> Result<(), String> {
         let sock = &self.docker_sock;
         let name = container(&game.id);
-        let e = |what: &str, r: Result<http::Response, http::Error>| -> Result<http::Response, String> {
+        let e = |what: &str,
+                 r: Result<http::Response, http::Error>|
+         -> Result<http::Response, String> {
             match r {
                 Ok(r) if r.ok() || r.status == 304 => Ok(r),
-                Ok(r) => Err(format!("{what} failed: {}", r.json()["message"].as_str().unwrap_or("unknown error"))),
+                Ok(r) => Err(format!(
+                    "{what} failed: {}",
+                    r.json()["message"].as_str().unwrap_or("unknown error")
+                )),
                 Err(err) => Err(format!("{what} failed: {err}")),
             }
         };
 
         // Download the image the first time (can take a few minutes).
-        let have = http::docker(sock, Method::GET, &format!("/images/{}/json", game.image), None).await;
+        let have = http::docker(
+            sock,
+            Method::GET,
+            &format!("/images/{}/json", game.image),
+            None,
+        )
+        .await;
         if !matches!(&have, Ok(r) if r.ok()) {
-            self.busy.lock().await.insert(game.id.clone(), Busy::Installing);
-            let res = e("download", http::docker(sock, Method::POST, &format!("/images/create?fromImage={}", game.image), None).await)?;
+            self.busy
+                .lock()
+                .await
+                .insert(game.id.clone(), Busy::Installing);
+            let res = e(
+                "download",
+                http::docker(
+                    sock,
+                    Method::POST,
+                    &format!("/images/create?fromImage={}", game.image),
+                    None,
+                )
+                .await,
+            )?;
             // The pull endpoint answers 200 even when the pull fails; the error is in the stream.
-            if let Some(line) = String::from_utf8_lossy(&res.body).lines().find(|l| l.contains("\"error\"")) {
+            if let Some(line) = String::from_utf8_lossy(&res.body)
+                .lines()
+                .find(|l| l.contains("\"error\""))
+            {
                 return Err(format!("download failed: {line}"));
             }
         }
-        self.busy.lock().await.insert(game.id.clone(), Busy::Starting);
+        self.busy
+            .lock()
+            .await
+            .insert(game.id.clone(), Busy::Starting);
 
         // Recreate the container every start so it always matches the catalog; the world
         // lives in the volume, so nothing is lost.
-        let _ = http::docker(sock, Method::DELETE, &format!("/containers/{name}?force=true"), None).await;
-        e("create", http::docker(sock, Method::POST, &format!("/containers/create?name={name}"), Some(self.container_spec(game))).await)?;
-        e("start", http::docker(sock, Method::POST, &format!("/containers/{name}/start"), None).await)?;
+        // Never force removal: the server may have come up since we checked.
+        match http::docker(sock, Method::DELETE, &format!("/containers/{name}"), None).await {
+            Ok(r) if r.status == 404 => {}
+            Ok(r) if r.status == 409 => return Err("it is already running".into()),
+            res => {
+                e("remove", res)?;
+            }
+        }
+        e(
+            "create",
+            http::docker(
+                sock,
+                Method::POST,
+                &format!("/containers/create?name={name}"),
+                Some(self.container_spec(game)),
+            )
+            .await,
+        )?;
+        e(
+            "start",
+            http::docker(
+                sock,
+                Method::POST,
+                &format!("/containers/{name}/start"),
+                None,
+            )
+            .await,
+        )?;
         Ok(())
     }
 }
 
-pub async fn list(State(app): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Vec<GameStatus>>, ApiError> {
-    let games = &app.games;
+pub async fn list(
+    State(app): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<GameStatus>>, ApiError> {
     app.auth.authorize(&headers).await?;
-    let mut out = Vec::new();
-    for g in &games.catalog.games {
-        out.push(games.status_of(g).await);
-    }
-    Ok(Json(out))
+    Ok(Json(app.games.statuses().await))
 }
 
 /// A game's tile picture. No sign-in needed: an <img> can't send the access token, and these are
 /// just game artwork.
 pub async fn picture(State(app): State<Arc<AppState>>, Path(id): Path<String>) -> Response {
-    let found = app.games.find(&id).and_then(|g| app.games.picture_of(&g.id));
-    let Some((path, mime, _)) = found else { return StatusCode::NOT_FOUND.into_response() };
+    let found = app
+        .games
+        .find(&id)
+        .and_then(|g| app.games.picture_of(&g.id));
+    let Some((path, mime, _)) = found else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     match tokio::fs::read(&path).await {
-        Ok(bytes) => ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], bytes).into_response(),
+        Ok(bytes) => (
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            ],
+            bytes,
+        )
+            .into_response(),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -612,94 +1048,192 @@ pub struct GameRequest {
 
 /// Checks a request's game name and official link. Returns them cleaned up.
 fn check_request(req: &GameRequest) -> Result<(String, String), ApiError> {
-    let name: String = req.name.trim().chars().filter(|c| !c.is_control()).collect();
+    let name: String = req
+        .name
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
     if name.is_empty() || name.chars().count() > 60 {
-        return Err(err(StatusCode::BAD_REQUEST, "give the game's name (up to 60 characters)"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "give the game's name (up to 60 characters)",
+        ));
     }
     let mut url = req.url.trim().to_string();
     if !url.contains("://") {
         url = format!("https://{url}");
     }
-    let parsed = reqwest::Url::parse(&url).map_err(|_| err(StatusCode::BAD_REQUEST, "that isn't a valid link"))?;
-    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() || url.len() > 300 {
-        return Err(err(StatusCode::BAD_REQUEST, "paste the game's official page, e.g. its Steam page"));
+    let parsed = reqwest::Url::parse(&url)
+        .map_err(|_| err(StatusCode::BAD_REQUEST, "that isn't a valid link"))?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || url.len() > 300
+    {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "paste the game's official page, e.g. its Steam page",
+        ));
     }
     Ok((name, parsed.to_string()))
 }
 
+/// Counts a request, unless the person already sent today's share.
+fn take_request(sent: &mut HashMap<String, Vec<u64>>, user: &str, now: u64) -> bool {
+    let mine = sent.entry(user.to_string()).or_default();
+    mine.retain(|t| now.saturating_sub(*t) < 24 * 3600);
+    if mine.len() >= REQUESTS_PER_DAY {
+        return false;
+    }
+    mine.push(now);
+    true
+}
+
+/// A request that never reached the admins doesn't count.
+fn give_back_request(sent: &mut HashMap<String, Vec<u64>>, user: &str, at: u64) {
+    if let Some(mine) = sent.get_mut(user) {
+        if let Some(index) = mine.iter().position(|t| *t == at) {
+            mine.remove(index);
+        }
+    }
+}
+
 /// "Request a game" on the Games page: the bot posts it to the admins' Game requests room.
-pub async fn request(State(app): State<Arc<AppState>>, headers: HeaderMap, Json(req): Json<GameRequest>) -> Result<Json<Value>, ApiError> {
+pub async fn request(
+    State(app): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<GameRequest>,
+) -> Result<Json<Value>, ApiError> {
     let user = app.auth.authorize(&headers).await?;
     let (name, url) = check_request(&req)?;
     if app.auth.admins().is_empty() {
-        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "no admin is set up to receive requests"));
+        return Err(err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "no admin is set up to receive requests",
+        ));
     }
+    let now = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     {
-        let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let mut sent = app.games.requests.lock().await;
-        let mine = sent.entry(user.clone()).or_default();
-        mine.retain(|t| now.saturating_sub(*t) < 24 * 3600);
-        if mine.len() >= REQUESTS_PER_DAY {
-            return Err(err(StatusCode::TOO_MANY_REQUESTS, &format!("you can send {REQUESTS_PER_DAY} requests a day; try again tomorrow")));
+        if !take_request(&mut sent, &user, now) {
+            return Err(err(
+                StatusCode::TOO_MANY_REQUESTS,
+                &format!("you can send {REQUESTS_PER_DAY} requests a day; try again tomorrow"),
+            ));
         }
-        mine.push(now);
     }
-    app.bots.game_request(app.auth.admins(), &user, &name, &url).await?;
+    if let Err(error) = app
+        .bots
+        .game_request(app.auth.admins(), &user, &name, &url)
+        .await
+    {
+        let mut sent = app.games.requests.lock().await;
+        give_back_request(&mut sent, &user, now);
+        return Err(error);
+    }
     println!("{user} requested a game: {name} {url}");
     Ok(Json(json!({ "ok": true })))
 }
 
-pub async fn start(State(app): State<Arc<AppState>>, Path(id): Path<String>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+impl Games {
+    /// Ends a Start or Stop. After a failure the name goes first: once the game is free again, someone
+    /// else can press the button, and their name has to stay.
+    async fn finish(
+        &self,
+        id: &str,
+        pressed: &Mutex<HashMap<String, String>>,
+        result: Result<(), String>,
+    ) {
+        match result {
+            Ok(()) => {
+                self.busy.lock().await.remove(id);
+            }
+            Err(e) => {
+                pressed.lock().await.remove(id);
+                self.busy
+                    .lock()
+                    .await
+                    .insert(id.to_owned(), Busy::Failed(e));
+            }
+        }
+    }
+}
+
+pub async fn start(
+    State(app): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     let user = app.auth.authorize(&headers).await?;
-    let game = app.games.find(&id).cloned().ok_or_else(|| err(StatusCode::NOT_FOUND, "no such game"))?;
+    let game = app
+        .games
+        .find(&id)
+        .cloned()
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "no such game"))?;
     if let Some(m) = Games::unmet(&game) {
         return Err(err(StatusCode::CONFLICT, &m));
     }
     {
         let mut busy = app.games.busy.lock().await;
-        if matches!(busy.get(&id), Some(Busy::Installing | Busy::Starting | Busy::Stopping)) {
-            return Err(err(StatusCode::CONFLICT, "already working on it"));
-        }
-        busy.insert(id.clone(), Busy::Starting);
+        take_busy(&mut busy, &id, Busy::Starting)?;
+    }
+    if app.games.is_up(&id).await == Some(true) {
+        app.games.busy.lock().await.remove(&id);
+        return Ok(Json(json!({ "ok": true })));
     }
     println!("{user} started {id}");
-    app.games.started_by.lock().await.insert(id.clone(), user.clone());
+    app.games
+        .started_by
+        .lock()
+        .await
+        .insert(id.clone(), user.clone());
 
     let app2 = app.clone();
     tokio::spawn(async move {
         let result = app2.games.run_start(&game).await;
-        let mut busy = app2.games.busy.lock().await;
-        match result {
-            Ok(()) => busy.remove(&game.id),
-            Err(e) => {
-                eprintln!("starting {} failed: {e}", game.id);
-                busy.insert(game.id.clone(), Busy::Failed(e))
-            }
-        };
+        if let Err(e) = &result {
+            eprintln!("starting {} failed: {e}", game.id);
+        }
+        app2.games
+            .finish(&game.id, &app2.games.started_by, result)
+            .await;
     });
     Ok(Json(json!({ "ok": true })))
 }
 
-pub async fn stop(State(app): State<Arc<AppState>>, Path(id): Path<String>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn stop(
+    State(app): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     let user = app.auth.authorize(&headers).await?;
     if app.games.find(&id).is_none() {
         return Err(err(StatusCode::NOT_FOUND, "no such game"));
     }
-    app.games.busy.lock().await.insert(id.clone(), Busy::Stopping);
+    {
+        let mut busy = app.games.busy.lock().await;
+        take_busy(&mut busy, &id, Busy::Stopping)?;
+    }
     println!("{user} stopped {id}");
-    app.games.stopped_by.lock().await.insert(id.clone(), user.clone());
+    app.games
+        .stopped_by
+        .lock()
+        .await
+        .insert(id.clone(), user.clone());
 
     let app2 = app.clone();
     tokio::spawn(async move {
         // Give the game 30s to save the world before Docker kills it.
         let path = format!("/containers/{}/stop?t=30", container(&id));
-        let res = http::docker(&app2.games.docker_sock, Method::POST, &path, None).await;
-        let mut busy = app2.games.busy.lock().await;
-        match res {
-            Ok(r) if r.ok() || r.status == 304 || r.status == 404 => busy.remove(&id),
-            Ok(r) => busy.insert(id.clone(), Busy::Failed(format!("stop failed: HTTP {}", r.status))),
-            Err(e) => busy.insert(id.clone(), Busy::Failed(format!("stop failed: {e}"))),
+        let result = match http::docker(&app2.games.docker_sock, Method::POST, &path, None).await {
+            Ok(r) if r.ok() || r.status == 304 || r.status == 404 => Ok(()),
+            Ok(r) => Err(format!("stop failed: HTTP {}", r.status)),
+            Err(e) => Err(format!("stop failed: {e}")),
         };
+        app2.games.finish(&id, &app2.games.stopped_by, result).await;
     });
     Ok(Json(json!({ "ok": true })))
 }

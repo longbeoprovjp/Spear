@@ -1,3 +1,9 @@
+import { ObjectReader } from 'neurone/lib/utils';
+import { messages, request, enc, displayName, TimelineEvent as MatrixEvent } from '../../../plugins/spear/matrix';
+import { RoomType } from '../../../../types/matrix/room';
+import { PostPublicRoomsOK } from 'neurone/lib/api/matrix/client/v3/publicRooms';
+type IPublicRoomsChunkRoom = PostPublicRoomsOK['chunk'][number];
+import { joinRoom, joined } from '../../../plugins/spear/matrix';
 // Spear: preview of a public room before joining, opened with View in Explore Community.
 // Back (top left) returns to the list; Join (bottom) joins and opens the room. Messages show
 // only when the server lets non-members read the room (history visible to anyone, and not
@@ -17,9 +23,8 @@ import {
   Text,
   toRem,
 } from 'folds';
-import { Direction, IPublicRoomsChunkRoom, MatrixEvent, RoomType } from 'matrix-js-sdk';
 import { Page, PageHeader } from '../../../components/page';
-import { useMatrixClient } from '../../../hooks/useMatrixClient';
+import { useClient } from '../../../hooks/useClient';
 import { useRoomNavigate } from '../../../hooks/useRoomNavigate';
 import { getMxIdLocalPart } from '../../../utils/matrix';
 
@@ -28,12 +33,13 @@ type Line = { id: string; sender: string; text: string; ts: number };
 type Preview =
   | { state: 'loading' }
   | { state: 'readable'; lines: Line[]; encrypted: number }
-  | { state: 'members-only' };
+  | { state: 'members-only' }
+  | { state: 'failed' };
 
 /** One readable line per message: text as is, other kinds named. */
 function toLine(ev: MatrixEvent): Line | undefined {
-  if (ev.getType() !== 'm.room.message' || ev.isRedacted()) return undefined;
-  const c = ev.getContent();
+  if (ev.type !== 'm.room.message' || ObjectReader.object(ev.unsigned, 'redacted_because')) return undefined;
+  const c = ev.content as {msgtype:string; body?:string};
   const kinds: Record<string, string> = {
     'm.image': '🖼 picture',
     'm.video': '🎞 video',
@@ -42,7 +48,7 @@ function toLine(ev: MatrixEvent): Line | undefined {
   };
   const text = kinds[c.msgtype] ?? (typeof c.body === 'string' ? c.body : '');
   if (!text) return undefined;
-  return { id: ev.getId() ?? '', sender: ev.getSender() ?? '', text, ts: ev.getTs() };
+  return { id: ev.event_id ?? '', sender: ev.sender ?? '', text, ts: ev.origin_server_ts };
 }
 
 export function SpearRoomPreview({
@@ -52,7 +58,7 @@ export function SpearRoomPreview({
   room: IPublicRoomsChunkRoom;
   onBack: () => void;
 }) {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const { navigateRoom, navigateSpace } = useRoomNavigate();
   const [preview, setPreview] = useState<Preview>({ state: 'loading' });
   const [joining, setJoining] = useState(false);
@@ -73,18 +79,18 @@ export function SpearRoomPreview({
         alive = false;
       };
     }
-    mx.createMessagesRequest(room.room_id, null, 50, Direction.Backward)
+    messages(mx, room.room_id, 50)
       .then((res) => {
         if (!alive) return;
-        const events = res.chunk.map((e) => new MatrixEvent(e));
-        const encrypted = events.filter((e) => e.getType() === 'm.room.encrypted').length;
+        const events = res.chunk;
+        const encrypted = events.filter((e) => e.type === 'm.room.encrypted').length;
         const lines = events
           .map(toLine)
           .filter((l): l is Line => !!l)
           .reverse();
         setPreview({ state: 'readable', lines, encrypted });
       })
-      .catch(() => alive && setPreview({ state: 'members-only' }));
+      .catch(() => alive && setPreview({ state: 'failed' }));
     return () => {
       alive = false;
     };
@@ -99,14 +105,14 @@ export function SpearRoomPreview({
     setError(undefined);
     try {
       if (knock) {
-        await mx.knockRoom(room.room_id);
+        await request(mx, 'POST', '/knock/' + enc(room.room_id), {});
         setAsked(true);
         setJoining(false);
         return;
       }
-      const joined = await mx.joinRoom(room.canonical_alias ?? room.room_id);
-      if (isSpace) navigateSpace(joined.roomId);
-      else navigateRoom(joined.roomId);
+      const joined = await joinRoom(mx, room.canonical_alias ?? room.room_id);
+      if (isSpace) navigateSpace(joined.room_id);
+      else navigateRoom(joined.room_id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setJoining(false);
@@ -148,6 +154,11 @@ export function SpearRoomPreview({
                 Only members can read the messages here. Join to see them.
               </Text>
             )}
+            {preview.state === 'failed' && (
+              <Text size="T300" priority="300">
+                Couldn&apos;t load the messages. Check your connection and open the room again.
+              </Text>
+            )}
             {preview.state === 'readable' && (
               <Box direction="Column" gap="300">
                 {preview.lines.length === 0 && preview.encrypted === 0 && (
@@ -159,7 +170,7 @@ export function SpearRoomPreview({
                   <Box key={l.id} direction="Column" gap="0">
                     <Text size="T200" priority="300">
                       <b>
-                        {mx.getUser(l.sender)?.displayName ||
+                        {displayName(mx, l.sender) ||
                           getMxIdLocalPart(l.sender) ||
                           l.sender}
                       </b>{' '}

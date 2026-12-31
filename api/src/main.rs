@@ -1,14 +1,18 @@
-//! spear-api: runs the backends for the Games page (games.rs, which also posts game server news in chat), the soundboard (sounds.rs) and GIF
-//! search (gifs.rs), the link-safety check (links.rs) the Bots page (bots.rs, steam.rs, web.rs, changes.rs) and Watch Together cleanup (watch.rs). Callers are identified by their Matrix access token (auth.rs).
+//! spear-api: runs the backends for the Games page (games.rs, which also posts game server news in chat),
+//! the soundboard (sounds.rs), GIF search (gifs.rs), the link-safety check (links.rs), the Bots page
+//! (bots.rs, steam.rs, web.rs, changes.rs), rooms for the Play together games (play.rs, chess.rs) and
+//! Watch Together cleanup (watch.rs). Callers are identified by their Matrix access token (auth.rs).
 
 mod auth;
 mod bots;
 mod changes;
+mod chess;
 mod games;
 mod gifs;
 mod http;
 mod links;
 mod login;
+mod play;
 mod relay;
 mod security;
 mod sounds;
@@ -29,6 +33,8 @@ use serde_json::{json, Value};
 pub struct AppState {
     auth: auth::Auth,
     games: games::Games,
+    play: play::Play,
+    chess: chess::Chess,
     sounds: sounds::Sounds,
     gifs: gifs::Gifs,
     links: Arc<links::Links>,
@@ -76,10 +82,16 @@ async fn main() {
             env::var("DOCKER_SOCK").unwrap_or_else(|_| "/var/run/docker.sock".into()),
             required_env("SPEAR_HOST"),
         ),
-        sounds: sounds::Sounds::load(&env::var("SPEAR_SOUNDS_DIR").unwrap_or_else(|_| "/var/lib/spear/sounds".into())),
+        play: play::Play::new(),
+        chess: chess::Chess::new(),
+        sounds: sounds::Sounds::load(
+            &env::var("SPEAR_SOUNDS_DIR").unwrap_or_else(|_| "/var/lib/spear/sounds".into()),
+        ),
         gifs: gifs::Gifs::new(env::var("SPEAR_KLIPY_KEY").ok()),
         relay: relay::Relay::from_env(),
-        login: login::LoginGuard::new(env::var("SPEAR_MATRIX_ADDR").unwrap_or_else(|_| "127.0.0.1:8008".into())),
+        login: login::LoginGuard::new(
+            env::var("SPEAR_MATRIX_ADDR").unwrap_or_else(|_| "127.0.0.1:8008".into()),
+        ),
         links: links::Links::new(),
         bots: bots::Bots::load(
             &env::var("SPEAR_BOTS_DIR").unwrap_or_else(|_| "/var/lib/spear/bots".into()),
@@ -116,9 +128,14 @@ async fn main() {
         .route("/api/games/{id}/picture", get(games::picture))
         .route("/api/games/{id}/start", post(games::start))
         .route("/api/games/{id}/stop", post(games::stop))
+        .route("/api/play/rooms", post(play::make_room))
+        .route("/api/play/chess", post(chess::create))
+        .route("/api/play/chess/{id}", get(chess::get).post(chess::act))
         .route(
             "/api/sounds",
-            get(sounds::list).post(sounds::upload).layer(DefaultBodyLimit::max(sounds::MAX_BYTES + 1024)),
+            get(sounds::list)
+                .post(sounds::upload)
+                .layer(DefaultBodyLimit::max(sounds::MAX_BYTES + 1024)),
         )
         .route("/api/sounds/{id}", get(sounds::get).delete(sounds::delete))
         .route("/api/gifs/search", get(gifs::search))
@@ -126,7 +143,10 @@ async fn main() {
         .route("/api/links/check", get(links::check))
         .route("/api/bots", get(bots::list))
         .route("/api/bots/trackers", post(bots::create))
-        .route("/api/bots/trackers/{id}", patch(bots::update).delete(bots::remove))
+        .route(
+            "/api/bots/trackers/{id}",
+            patch(bots::update).delete(bots::remove),
+        )
         .route("/api/bots/trackers/{id}/join", post(bots::join))
         .route("/api/bots/steam/join", get(bots::steam_join))
         .route("/api/bots/changes/hook/{id}", post(changes::hook))
@@ -134,7 +154,9 @@ async fn main() {
         .route("/api/watch/uploads", post(watch::report_upload))
         .with_state(app);
 
-    let listener = tokio::net::TcpListener::bind(addr).await.expect("bind failed");
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .expect("bind failed");
     println!("spear-api listening on {addr}");
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

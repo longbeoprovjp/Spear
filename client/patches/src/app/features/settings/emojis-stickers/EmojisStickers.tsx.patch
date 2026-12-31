@@ -1,0 +1,20 @@
+diff --git a/src/app/features/settings/emojis-stickers/EmojisStickers.tsx b/src/app/features/settings/emojis-stickers/EmojisStickers.tsx
+index 14902de..d25b75d 100644
+--- a/src/app/features/settings/emojis-stickers/EmojisStickers.tsx
++++ b/src/app/features/settings/emojis-stickers/EmojisStickers.tsx
+@@ -14,6 +14,7 @@ import { GlobalPacks } from './GlobalPacks';
+ import { UserPack } from './UserPack';
+ import { ImagePack } from '../../../plugins/custom-emoji';
+ import { ImagePackView } from '../../../components/image-pack-view';
++import { MakeOwn } from './MakeOwn';
+ 
+ type EmojisStickersProps = {
+   requestClose: () => void;
+@@ -49,6 +50,7 @@ export function EmojisStickers({ requestClose }: EmojisStickersProps) {
+         <Scroll hideTrack visibility="Hover">
+           <PageContent>
+             <Box direction="Column" gap="700">
++              <MakeOwn />
+               <UserPack onViewPack={setImagePack} />
+               <GlobalPacks onViewPack={setImagePack} />
+             </Box>

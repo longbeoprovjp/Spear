@@ -60,19 +60,24 @@ pub struct Changes {
 impl Changes {
     /// None when SPEAR_CHANGEDETECTION_URL is set empty (the bot is off).
     pub fn from_env(api_addr: &str) -> Option<Self> {
-        let base = std::env::var("SPEAR_CHANGEDETECTION_URL").unwrap_or_else(|_| "http://127.0.0.1:5011".into());
+        let base = std::env::var("SPEAR_CHANGEDETECTION_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:5011".into());
         let base = base.trim().trim_end_matches('/').to_string();
         if base.is_empty() {
             return None;
         }
-        let key_file = std::env::var("SPEAR_CHANGEDETECTION_DATASTORE").unwrap_or_else(|_| "/var/lib/changedetection".into());
+        let key_file = std::env::var("SPEAR_CHANGEDETECTION_DATASTORE")
+            .unwrap_or_else(|_| "/var/lib/changedetection".into());
         let port = api_addr.rsplit(':').next().unwrap_or("8080");
         Some(Self {
             base: format!("{base}/api/v1"),
             key_file: format!("{}/changedetection.json", key_file.trim_end_matches('/')),
             key: Mutex::new(None),
             hook_base: format!("post://127.0.0.1:{port}/api/bots/changes/hook"),
-            http: reqwest::Client::builder().timeout(Duration::from_secs(20)).build().expect("http client"),
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(20))
+                .build()
+                .expect("http client"),
         })
     }
 
@@ -81,20 +86,37 @@ impl Changes {
         if let Some(k) = key.as_ref() {
             return Ok(k.clone());
         }
-        let text = tokio::fs::read_to_string(&self.key_file).await.map_err(|_| "the page change service isn't running yet".to_string())?;
-        let v: Value = serde_json::from_str(&text).map_err(|_| "the page change service isn't ready yet".to_string())?;
-        let k = v["settings"]["application"]["api_access_token"].as_str().filter(|k| !k.is_empty()).ok_or("the page change service has no API key yet")?;
+        let text = tokio::fs::read_to_string(&self.key_file)
+            .await
+            .map_err(|_| "the page change service isn't running yet".to_string())?;
+        let v: Value = serde_json::from_str(&text)
+            .map_err(|_| "the page change service isn't ready yet".to_string())?;
+        let k = v["settings"]["application"]["api_access_token"]
+            .as_str()
+            .filter(|k| !k.is_empty())
+            .ok_or("the page change service has no API key yet")?;
         *key = Some(k.to_string());
         Ok(k.to_string())
     }
 
-    async fn call(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, String> {
+    async fn call(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, String> {
         let key = self.api_key().await?;
-        let mut req = self.http.request(method, format!("{}{path}", self.base)).header("x-api-key", key);
+        let mut req = self
+            .http
+            .request(method, format!("{}{path}", self.base))
+            .header("x-api-key", key);
         if let Some(b) = body {
             req = req.json(&b);
         }
-        let res = req.send().await.map_err(|_| "couldn't reach the page change service".to_string())?;
+        let res = req
+            .send()
+            .await
+            .map_err(|_| "couldn't reach the page change service".to_string())?;
         let status = res.status();
         let text = res.text().await.unwrap_or_default();
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
@@ -107,7 +129,15 @@ impl Changes {
     }
 
     /// Creates the watch and returns its uuid.
-    async fn create(&self, tracker_id: &str, secret: &str, url: &str, selector: &str, every: u64, paused: bool) -> Result<String, String> {
+    async fn create(
+        &self,
+        tracker_id: &str,
+        secret: &str,
+        url: &str,
+        selector: &str,
+        every: u64,
+        paused: bool,
+    ) -> Result<String, String> {
         let mut body = json!({
             "url": url,
             "title": format!("{TITLE_PREFIX}{tracker_id}"),
@@ -122,16 +152,33 @@ impl Changes {
         if !selector.is_empty() {
             body["include_filters"] = json!([selector]);
         }
-        let v = self.call(reqwest::Method::POST, "/watch", Some(body)).await?;
-        v["uuid"].as_str().map(str::to_string).ok_or_else(|| "page change service gave no watch id".into())
+        let v = self
+            .call(reqwest::Method::POST, "/watch", Some(body))
+            .await?;
+        v["uuid"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| "page change service gave no watch id".into())
     }
 
     pub async fn set_paused(&self, uuid: &str, paused: bool) -> Result<(), String> {
-        self.call(reqwest::Method::PUT, &format!("/watch/{}", crate::bots::enc(uuid)), Some(json!({ "paused": paused }))).await.map(|_| ())
+        self.call(
+            reqwest::Method::PUT,
+            &format!("/watch/{}", crate::bots::enc(uuid)),
+            Some(json!({ "paused": paused })),
+        )
+        .await
+        .map(|_| ())
     }
 
     pub async fn delete(&self, uuid: &str) -> Result<(), String> {
-        self.call(reqwest::Method::DELETE, &format!("/watch/{}", crate::bots::enc(uuid)), None).await.map(|_| ())
+        self.call(
+            reqwest::Method::DELETE,
+            &format!("/watch/{}", crate::bots::enc(uuid)),
+            None,
+        )
+        .await
+        .map(|_| ())
     }
 
     /// All watches: uuid -> { url, title, paused, last_error, ... }.
@@ -154,11 +201,23 @@ fn new_secret() -> String {
 fn parse_request(config: &Value) -> Result<(String, String, u64), ApiError> {
     let bad = |m: &str| err(StatusCode::BAD_REQUEST, m);
     let url = web::parse_url(config["url"].as_str().unwrap_or_default())?;
-    let selector: String = config["selector"].as_str().unwrap_or_default().trim().chars().filter(|c| !c.is_control()).collect();
+    let selector: String = config["selector"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
     if selector.chars().count() > MAX_SELECTOR_CHARS {
-        return Err(bad(&format!("keep the page part under {MAX_SELECTOR_CHARS} characters")));
+        return Err(bad(&format!(
+            "keep the page part under {MAX_SELECTOR_CHARS} characters"
+        )));
     }
-    let every = config["every"].as_str().and_then(|s| s.parse().ok()).or_else(|| config["every"].as_u64()).unwrap_or(60);
+    let every = config["every"]
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .or_else(|| config["every"].as_u64())
+        .unwrap_or(60);
     if !EVERY.contains(&every) {
         return Err(bad("pick how often to check from the list"));
     }
@@ -179,32 +238,67 @@ fn every_text(minutes: u64) -> String {
 /// once the tracker has an id and a room.
 pub async fn setup(bots: &Bots, config: &Value) -> Result<(Value, String, String), ApiError> {
     if bots.changes.is_none() {
-        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "the page change bot isn't set up on this server"));
+        return Err(err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the page change bot isn't set up on this server",
+        ));
     }
     let (url, selector, every) = parse_request(config)?;
-    let text = web::fetch_text(&bots.web, &url).await.map_err(|e| err(StatusCode::BAD_REQUEST, &format!("couldn't check that page: {e}")))?;
-    let host = reqwest::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
-    let part = if selector.is_empty() { "the page".to_string() } else { format!("the part of the page matching \"{selector}\"") };
-    let mut intro = format!("I'll check {url} {} and post here what changed in {part}.", every_text(every));
+    let text = web::fetch_text(&bots.web, &url).await.map_err(|e| {
+        err(
+            StatusCode::BAD_REQUEST,
+            &format!("couldn't check that page: {e}"),
+        )
+    })?;
+    let host = reqwest::Url::parse(&url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_default();
+    let part = if selector.is_empty() {
+        "the page".to_string()
+    } else {
+        format!("the part of the page matching \"{selector}\"")
+    };
+    let mut intro = format!(
+        "I'll check {url} {} and post here what changed in {part}.",
+        every_text(every)
+    );
     if text.len() < 200 {
         intro.push_str(" The page shows very little text without running its scripts, so this site may not work with me.");
     }
     let topic = format!("Changes on {host}");
-    Ok((json!({ "url": url, "selector": selector, "every": every }), topic, intro))
+    Ok((
+        json!({ "url": url, "selector": selector, "every": every }),
+        topic,
+        intro,
+    ))
 }
 
 /// Makes the Changedetection watch for a new tracker and stores its uuid and hook secret in the
 /// tracker's config.
 pub async fn attach(bots: &Bots, t: &mut Tracker) -> Result<(), ApiError> {
-    let changes = bots.changes.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, "the page change bot isn't set up on this server"))?;
+    let changes = bots.changes.as_ref().ok_or_else(|| {
+        err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the page change bot isn't set up on this server",
+        )
+    })?;
     let secret = new_secret();
     let url = t.config["url"].as_str().unwrap_or_default().to_string();
-    let selector = t.config["selector"].as_str().unwrap_or_default().to_string();
+    let selector = t.config["selector"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
     let every = t.config["every"].as_u64().unwrap_or(60);
     let uuid = changes
         .create(&t.id, &secret, &url, &selector, every, t.paused)
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, &format!("couldn't start watching the page: {e}")))?;
+        .map_err(|e| {
+            err(
+                StatusCode::BAD_GATEWAY,
+                &format!("couldn't start watching the page: {e}"),
+            )
+        })?;
     t.config["watch"] = json!(uuid);
     t.config["secret"] = json!(secret);
     Ok(())
@@ -215,9 +309,15 @@ pub async fn attach(bots: &Bots, t: &mut Tracker) -> Result<(), ApiError> {
 fn diff_lines(diff: &str) -> (Vec<String>, usize) {
     let mut out = Vec::new();
     for line in diff.lines() {
-        let (sign, rest) = if let Some(r) = line.strip_prefix("(added)").or_else(|| line.strip_prefix("(into)")) {
+        let (sign, rest) = if let Some(r) = line
+            .strip_prefix("(added)")
+            .or_else(|| line.strip_prefix("(into)"))
+        {
             ('+', r)
-        } else if let Some(r) = line.strip_prefix("(removed)").or_else(|| line.strip_prefix("(changed)")) {
+        } else if let Some(r) = line
+            .strip_prefix("(removed)")
+            .or_else(|| line.strip_prefix("(changed)"))
+        {
             ('-', r)
         } else {
             (' ', line)
@@ -238,7 +338,11 @@ fn diff_lines(diff: &str) -> (Vec<String>, usize) {
 /// The message for one change, as (plain text, HTML).
 fn change_message(url: &str, diff: &str) -> (String, String) {
     let (lines, extra) = diff_lines(diff);
-    let more = if extra > 0 { format!("\n…and {extra} more lines") } else { String::new() };
+    let more = if extra > 0 {
+        format!("\n…and {extra} more lines")
+    } else {
+        String::new()
+    };
     let body = lines.join("\n");
     let text = format!("🔔 The page changed: {url}\n{body}{more}");
     let html = format!(
@@ -253,10 +357,23 @@ fn change_message(url: &str, diff: &str) -> (String, String) {
 
 /// Changedetection's hook. Answers 200 for anything with the right secret, so Changedetection
 /// doesn't keep retrying a change for a paused tracker.
-pub async fn hook(State(app): State<Arc<AppState>>, Path(id): Path<String>, headers: HeaderMap, Json(body): Json<Value>) -> Result<Json<Value>, ApiError> {
+pub async fn hook(
+    State(app): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
     let denied = || err(StatusCode::FORBIDDEN, "denied");
-    let t = app.bots.tracker(&id).await.filter(|t| t.kind == KIND).ok_or_else(denied)?;
-    let given = headers.get(SECRET_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let t = app
+        .bots
+        .tracker(&id)
+        .await
+        .filter(|t| t.kind == KIND)
+        .ok_or_else(denied)?;
+    let given = headers
+        .get(SECRET_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
     let secret = t.config["secret"].as_str().unwrap_or_default();
     if secret.is_empty() || !constant_time_eq(given.as_bytes(), secret.as_bytes()) {
         return Err(denied());
@@ -279,7 +396,10 @@ fn error_text(e: &str) -> String {
         "couldn't find that website".into()
     } else if lower.contains("timed out") || lower.contains("timeout") {
         "the page took too long to load".into()
-    } else if let Some(code) = lower.split("status code").nth(1).and_then(|s| s.split(|c: char| !c.is_ascii_digit()).find(|s| !s.is_empty())) {
+    } else if let Some(code) = lower.split("status code").nth(1).and_then(|s| {
+        s.split(|c: char| !c.is_ascii_digit())
+            .find(|s| !s.is_empty())
+    }) {
         format!("the website answered {code}")
     } else if lower.contains("filter") && lower.contains("not") {
         "the page part to watch isn't on the page any more".into()
@@ -304,7 +424,9 @@ pub fn spawn(bots: Arc<Bots>) {
 }
 
 async fn sweep(bots: &Bots, fails: &Mutex<HashMap<String, u32>>) {
-    let Some(changes) = bots.changes.as_ref() else { return };
+    let Some(changes) = bots.changes.as_ref() else {
+        return;
+    };
     let watches = match changes.watches().await {
         Ok(w) => w,
         Err(e) => {
@@ -313,7 +435,10 @@ async fn sweep(bots: &Bots, fails: &Mutex<HashMap<String, u32>>) {
         }
     };
     let trackers = bots.all(KIND).await;
-    let owned: HashMap<&str, &Tracker> = trackers.iter().filter_map(|t| t.config["watch"].as_str().map(|w| (w, t))).collect();
+    let owned: HashMap<&str, &Tracker> = trackers
+        .iter()
+        .filter_map(|t| t.config["watch"].as_str().map(|w| (w, t)))
+        .collect();
     if bots.store_ok() {
         for uuid in watches.keys().filter(|u| !owned.contains_key(u.as_str())) {
             match changes.delete(uuid).await {
@@ -340,13 +465,17 @@ async fn sweep(bots: &Bots, fails: &Mutex<HashMap<String, u32>>) {
                 let n = fails.entry(t.id.clone()).or_default();
                 *n += 1;
                 if *n == FAILS_BEFORE_ALERT {
-                    let msg = format!("I haven't been able to check the page for an hour: {}. I'll keep trying.", error_text(e));
+                    let msg = format!(
+                        "I haven't been able to check the page for an hour: {}. I'll keep trying.",
+                        error_text(e)
+                    );
                     bots.post(&t.room_id, &msg, &escape_html(&msg)).await;
                 }
             }
             None => {
                 if fails.remove(&t.id).unwrap_or(0) >= FAILS_BEFORE_ALERT {
-                    bots.post(&t.room_id, "The page loads again.", "The page loads again.").await;
+                    bots.post(&t.room_id, "The page loads again.", "The page loads again.")
+                        .await;
                 }
             }
         }
@@ -359,19 +488,34 @@ mod tests {
 
     #[test]
     fn form_is_checked() {
-        let (url, sel, every) = parse_request(&json!({ "url": " example.com/item ", "selector": " #price ", "every": "360" })).unwrap();
-        assert_eq!((url.as_str(), sel.as_str(), every), ("https://example.com/item", "#price", 360));
-        assert_eq!(parse_request(&json!({ "url": "https://a.com" })).unwrap().2, 60, "an hour by default");
+        let (url, sel, every) = parse_request(
+            &json!({ "url": " example.com/item ", "selector": " #price ", "every": "360" }),
+        )
+        .unwrap();
+        assert_eq!(
+            (url.as_str(), sel.as_str(), every),
+            ("https://example.com/item", "#price", 360)
+        );
+        assert_eq!(
+            parse_request(&json!({ "url": "https://a.com" })).unwrap().2,
+            60,
+            "an hour by default"
+        );
         assert!(parse_request(&json!({ "url": "https://a.com", "every": "1" })).is_err());
         assert!(parse_request(&json!({ "url": "http://10.0.0.1/" })).is_err());
-        assert!(parse_request(&json!({ "url": "https://a.com", "selector": "x".repeat(201) })).is_err());
+        assert!(
+            parse_request(&json!({ "url": "https://a.com", "selector": "x".repeat(201) })).is_err()
+        );
     }
 
     #[test]
     fn diffs_read_well() {
         let d = "(removed) beta\n(removed) \n(added) \n(added) delta <new>\n(changed) 10 dollars\n(into) 12 dollars";
         let (lines, extra) = diff_lines(d);
-        assert_eq!(lines, ["- beta", "+ delta <new>", "- 10 dollars", "+ 12 dollars"]);
+        assert_eq!(
+            lines,
+            ["- beta", "+ delta <new>", "- 10 dollars", "+ 12 dollars"]
+        );
         assert_eq!(extra, 0);
         let (text, html) = change_message("https://a.com/x", d);
         assert!(text.contains("+ 12 dollars"));
@@ -385,8 +529,14 @@ mod tests {
     #[test]
     fn errors_are_short() {
         assert_eq!(error_text("Exception: Fetch blocked: 'http://192.168.1.1/' resolves to a private/reserved IP address. Set ALLOW_IANA_RESTRICTED_ADDRESSES=true"), "that link points to a private or local address");
-        assert_eq!(error_text("NameResolutionError(...)"), "couldn't find that website");
-        assert_eq!(error_text("Error - Request returned a HTTP error code 404 Status Code 404"), "the website answered 404");
+        assert_eq!(
+            error_text("NameResolutionError(...)"),
+            "couldn't find that website"
+        );
+        assert_eq!(
+            error_text("Error - Request returned a HTTP error code 404 Status Code 404"),
+            "the website answered 404"
+        );
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import { ObjectReader } from 'neurone/lib/utils';
 // Spear: "Move to Space" in a room's menu (sidebar ⋯ or right-click). Picks which space the room
 // is listed under, or none (then it shows in Home). Cinny can already do this from a space's lobby
 // (Add Room → Existing Room, then Remove in the old space), but that's hard to find and takes two steps.
@@ -18,7 +19,7 @@
 // The dialog is opened through spearMoveRoomAtom and drawn by SpearMoveToSpaceHost at the app level,
 // not inside the room's sidebar entry: that entry disappears the moment the room leaves Home, which
 // used to close the dialog halfway and leave the page showing the bare room id.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import FocusTrap from 'focus-trap-react';
 import { atom, useAtom, useAtomValue } from 'jotai';
 import { useLocation } from 'react-router-dom';
@@ -39,14 +40,13 @@ import {
   color,
   config,
 } from 'folds';
-import { MatrixClient, MatrixEvent, Room } from 'matrix-js-sdk';
-import { useMatrixClient } from '../../hooks/useMatrixClient';
+import type { ClientContext as MatrixClient } from '../../../client/context';
+import { messages, putState, sendEvent, joined, TimelineEvent } from '../../plugins/spear/matrix';
+import { useClient } from '../../hooks/useClient';
 import { AsyncStatus, useAsyncCallback } from '../../hooks/useAsyncCallback';
 import { stopPropagation } from '../../utils/keyboard';
-import { getSpaceChildren, getStateEvent, isSpace } from '../../utils/room';
 import { StateEvent } from '../../../types/matrix/room';
-import { getPowersLevelFromMatrixEvent, readPowerLevel } from '../../hooks/usePowerLevels';
-import { getRoomCreatorsForRoomId } from '../../hooks/useRoomCreators';
+import { getPowerLevels, readPowerLevel } from '../../hooks/usePowerLevels';
 import { getRoomPermissionsAPI } from '../../hooks/useRoomPermissions';
 import { getViaServers } from '../../plugins/via-servers';
 import { useRoomNavigate } from '../../hooks/useRoomNavigate';
@@ -65,24 +65,31 @@ type Kind = 'open' | 'encrypted' | 'private';
 type Approval = { approved: boolean; for: string; by: string; request?: string };
 type MoveRequest = { eventId: string; sender: string; space: string; spaceName: string };
 
+type Room = { roomId: string; name: string; ct: MatrixClient };
+const roomInfo = (ct: MatrixClient, roomId: string): Room => ({
+  roomId, name: ct.roomToName.read.get(roomId) ?? roomId, ct,
+});
 const powerLevelsOf = (room: Room) =>
-  getPowersLevelFromMatrixEvent(getStateEvent(room, StateEvent.RoomPowerLevels));
+  getPowerLevels(room.ct.state.join.spearPower.read.find((item) => item.roomId === room.roomId && item.event.state_key === ''));
+const getSpaceChildren = (room: Room) =>
+  (room.ct.roomToChildEvents.read.get(room.roomId) ?? []).map((event) => event.state_key);
+const via = (room: Room) => getViaServers(room.ct.roomToCreators.read.get(room.roomId), powerLevelsOf(room));
 
 const canSendState = (mx: MatrixClient, room: Room, type: string, userId: string): boolean =>
-  getRoomPermissionsAPI(getRoomCreatorsForRoomId(mx, room.roomId), powerLevelsOf(room)).stateEvent(
+  getRoomPermissionsAPI(mx.roomToCreators.read.get(room.roomId), powerLevelsOf(room)).stateEvent(
     type,
     userId
   );
 
 const roomKind = (room: Room): Kind => {
-  const joinRule = getStateEvent(room, StateEvent.RoomJoinRules)?.getContent().join_rule;
+  const joinRule = room.ct.roomToJoinRule.read.get(room.roomId);
   if (joinRule !== 'public') return 'private';
-  return getStateEvent(room, StateEvent.RoomEncryption) ? 'encrypted' : 'open';
+  return room.ct.encryptedRooms.read.has(room.roomId) ? 'encrypted' : 'open';
 };
 
 /** The room's owners: its creators, or (older rooms) whoever has the top power level, 100. */
 const ownersOf = (mx: MatrixClient, room: Room): string[] => {
-  const owners = new Set(getRoomCreatorsForRoomId(mx, room.roomId));
+  const owners = new Set(mx.roomToCreators.read.get(room.roomId));
   const pl = powerLevelsOf(room);
   Object.keys(pl.users ?? {}).forEach((u) => {
     if (readPowerLevel.user(pl, u) >= 100) owners.add(u);
@@ -91,23 +98,20 @@ const ownersOf = (mx: MatrixClient, room: Room): string[] => {
 };
 
 const displayName = (room: Room, userId: string) =>
-  room.getMember(userId)?.rawDisplayName ?? userId.slice(1).split(':')[0];
+  ObjectReader.string(room.ct.memberCache.getMember(room.roomId, userId)?.event.content, 'displayname') ?? userId.slice(1).split(':')[0];
 
 const approvalFor = (room: Room, key: string): Approval | undefined => {
-  const content = room.currentState.getStateEvents(APPROVAL, key)?.getContent();
+  const content = room.ct.state.join.spearMoves.read.find((item) => item.roomId === room.roomId && item.event.state_key === key)?.event.content as Partial<Approval> | undefined;
   return content && typeof content.approved === 'boolean' ? (content as Approval) : undefined;
 };
 
 /** Move requests in the loaded part of the room's history that the owner hasn't answered yet. */
-const pendingRequests = (room: Room, me: string): MoveRequest[] => {
+const pendingRequests = (room: Room, me: string, events: TimelineEvent[]): MoveRequest[] => {
   const latest = new Map<string, MoveRequest>();
-  room
-    .getLiveTimeline()
-    .getEvents()
-    .forEach((ev: MatrixEvent) => {
-      const req = ev.getContent()[REQUEST];
-      const sender = ev.getSender();
-      const eventId = ev.getId();
+  events.forEach((ev) => {
+      const req = (ev.content as Record<string,{space?: string; space_name?:string}>)[REQUEST];
+      const sender = ev.sender;
+      const eventId = ev.event_id;
       if (!req || !sender || !eventId || sender === me || typeof req.space !== 'string') return;
       latest.set(`${sender} ${req.space}`, {
         eventId,
@@ -135,8 +139,8 @@ const waitForSync = async (room: Room, target: Room | undefined, leaving: Room[]
 type Step = 'pick' | 'confirm' | 'done';
 
 function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: () => void }) {
-  const mx = useMatrixClient();
-  const me = mx.getSafeUserId();
+  const mx = useClient();
+  const me = mx.session.userId;
   const { navigateRoom } = useRoomNavigate();
   const location = useLocation();
   const roomToParents = useAtomValue(roomToParentsAtom);
@@ -148,9 +152,9 @@ function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: (
 
   const spaces = useMemo(
     () =>
-      mx
-        .getRooms()
-        .filter((r) => isSpace(r) && r.getMyMembership() === 'join' && r.roomId !== room.roomId)
+      mx.rooms.join.read
+        .filter((id) => mx.spaceRooms.read.has(id) && id !== room.roomId)
+        .map((id) => roomInfo(mx, id))
         .sort((a, b) => a.name.localeCompare(b.name)),
     [mx, room.roomId]
   );
@@ -161,7 +165,15 @@ function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: (
   const [choice, setChoice] = useState<string>(current[0]?.roomId ?? HOME);
   const [step, setStep] = useState<Step>('pick');
   const [doneText, setDoneText] = useState('');
-  const [requests, setRequests] = useState(() => (isOwner ? pendingRequests(room, me) : []));
+  const [requests, setRequests] = useState<MoveRequest[]>([]);
+  useEffect(() => {
+    if (!isOwner) return undefined;
+    let active = true;
+    messages(mx, room.roomId, 100).then(({chunk}) => {
+      if (active) setRequests(pendingRequests(room, me, chunk.reverse()));
+    }).catch(console.error);
+    return () => { active = false; };
+  }, [mx, room, me, isOwner]);
 
   const target = spaces.find((s) => s.roomId === choice);
   const targetName = target?.name ?? 'Home';
@@ -181,31 +193,31 @@ function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: (
   const [moveState, move] = useAsyncCallback<void, Error, []>(
     useCallback(async () => {
       if (target && !current.includes(target)) {
-        await mx.sendStateEvent(
+        await putState(mx,
           target.roomId,
           StateEvent.SpaceChild as any,
-          { auto_join: false, suggested: false, via: getViaServers(room) },
+          { auto_join: false, suggested: false, via: via(room) },
           room.roomId
         );
       }
       // An empty m.space.child is how Matrix takes a room out of a space.
       for (const s of leaving) {
         // eslint-disable-next-line no-await-in-loop
-        await mx.sendStateEvent(s.roomId, StateEvent.SpaceChild as any, {}, room.roomId);
+        await putState(mx,s.roomId, StateEvent.SpaceChild as any, {}, room.roomId);
       }
       if (canSendState(mx, room, StateEvent.SpaceParent, me)) {
         try {
           for (const s of leaving) {
-            if (getStateEvent(room, StateEvent.SpaceParent, s.roomId)) {
+            if (mx.roomToParents.read.get(room.roomId)?.has(s.roomId)) {
               // eslint-disable-next-line no-await-in-loop
-              await mx.sendStateEvent(room.roomId, StateEvent.SpaceParent as any, {}, s.roomId);
+              await putState(mx,room.roomId, StateEvent.SpaceParent as any, {}, s.roomId);
             }
           }
           if (target) {
-            await mx.sendStateEvent(
+            await putState(mx,
               room.roomId,
               StateEvent.SpaceParent as any,
-              { canonical: true, via: getViaServers(target) },
+              { canonical: true, via: via(target) },
               target.roomId
             );
           }
@@ -223,7 +235,7 @@ function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: (
     useCallback(async () => {
       const who = displayName(room, me);
       const body = `${who} asked to move ${room.name} to ${targetName}. ${ownerNames}: open this room's ⋯ menu → Move to Space to accept or decline.`;
-      await mx.sendMessage(room.roomId, {
+      await sendEvent(mx, room.roomId, 'm.room.message', {
         msgtype: 'm.text',
         body,
         'm.mentions': { user_ids: owners },
@@ -240,12 +252,12 @@ function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: (
     useCallback(
       async (req, approved) => {
         const content: Approval = { approved, for: req.sender, by: me, request: req.eventId };
-        await mx.sendStateEvent(room.roomId, APPROVAL as any, content, req.space);
+        await putState(mx,room.roomId, APPROVAL as any, content, req.space);
         const who = displayName(room, req.sender);
         const body = approved
           ? `${who}: OK to move ${room.name} to ${req.spaceName}. Open this room's ⋯ menu → Move to Space to finish.`
           : `${who}: ${room.name} stays where it is (move to ${req.spaceName} declined).`;
-        await mx.sendMessage(room.roomId, {
+        await sendEvent(mx, room.roomId, 'm.room.message', {
           msgtype: 'm.text',
           body,
           'm.mentions': { user_ids: [req.sender] },
@@ -260,7 +272,7 @@ function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: (
   // shows the room id instead of the room. Send it to the new place once our sync shows the move.
   const [navigated, setNavigated] = useState(false);
   const decoded = decodeURIComponent(location.pathname);
-  const alias = room.getCanonicalAlias();
+  const alias = mx.roomToAlias.read.get(room.roomId);
   const onThisRoom = decoded.includes(room.roomId) || (!!alias && decoded.includes(alias));
   useEffect(() => {
     if (step !== 'done' || moveState.status !== AsyncStatus.Success || navigated || !onThisRoom) {
@@ -278,6 +290,10 @@ function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: (
     moveState.status === AsyncStatus.Loading ||
     askState.status === AsyncStatus.Loading ||
     answerState.status === AsyncStatus.Loading;
+  // The dialog stays open while busy, or nobody would see the result. FocusTrap copies its options
+  // once, when it mounts, so they read the current value from a ref.
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
   let error: string | undefined;
   if (moveState.status === AsyncStatus.Error) {
     error = `Couldn't move the room. ${moveState.error.message}`;
@@ -440,8 +456,11 @@ function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: (
           focusTrapOptions={{
             initialFocus: false,
             onDeactivate: requestClose,
-            clickOutsideDeactivates: true,
-            escapeDeactivates: stopPropagation,
+            clickOutsideDeactivates: () => !busyRef.current,
+            escapeDeactivates: (evt) => {
+              stopPropagation(evt);
+              return !busyRef.current;
+            },
           }}
         >
           <Dialog variant="Surface">
@@ -456,7 +475,13 @@ function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: (
               <Box grow="Yes">
                 <Text size="H4">Move to Space</Text>
               </Box>
-              <IconButton size="300" onClick={requestClose} radii="300">
+              {/* Keep the button focusable while busy; disabling it can leave FocusTrap with no focus target. */}
+              <IconButton
+                size="300"
+                onClick={busy ? undefined : requestClose}
+                aria-disabled={busy}
+                radii="300"
+              >
                 <Icon src={Icons.Cross} />
               </IconButton>
             </Header>
@@ -477,9 +502,9 @@ function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: (
 
 /** Draws the Move to Space dialog for the room in spearMoveRoomAtom. Mounted once, app-wide. */
 export function SpearMoveToSpaceHost() {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const [roomId, setRoomId] = useAtom(spearMoveRoomAtom);
-  const room = roomId ? mx.getRoom(roomId) : null;
+  const room = useMemo(() => roomId && joined(mx, roomId) ? roomInfo(mx, roomId) : null, [mx, roomId]);
   if (!room) return null;
   return (
     <MoveToSpaceDialog key={room.roomId} room={room} requestClose={() => setRoomId(undefined)} />

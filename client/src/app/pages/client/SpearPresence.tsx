@@ -1,3 +1,6 @@
+import { request, enc } from '../../plugins/spear/matrix';
+import { setSyncPresence } from '../../../client/sync';
+type SetPresence = 'online' | 'unavailable';
 // Spear: keeps your presence (the dot on your avatar) honest.
 //   green  (online)       while you use Spear, and always while you're in a call
 //   yellow (unavailable)  the tab is open but there's been no input for IDLE_MS
@@ -7,8 +10,7 @@
 // online on the next sync.
 import { useEffect, useRef } from 'react';
 import { useAtomValue } from 'jotai';
-import { SetPresence } from 'matrix-js-sdk';
-import { useMatrixClient } from '../../hooks/useMatrixClient';
+import { useClient } from '../../hooks/useClient';
 import { callEmbedAtom } from '../../state/callEmbed';
 
 const IDLE_MS = 2 * 60 * 1000;
@@ -16,7 +18,7 @@ const CHECK_MS = 15 * 1000;
 const INPUT_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
 
 export function SpearPresence() {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const inCall = !!useAtomValue(callEmbedAtom);
   const inCallRef = useRef(inCall);
   inCallRef.current = inCall;
@@ -28,28 +30,28 @@ export function SpearPresence() {
     const set = (presence: SetPresence) => {
       if (current === presence) return;
       current = presence;
-      mx.setSyncPresence(presence).catch(() => undefined);
-      mx.setPresence({ presence }).catch(() => {
+      setSyncPresence(presence);
+      request(mx, 'PUT', '/presence/' + enc(mx.session.userId) + '/status', { presence }).catch(() => {
         current = undefined; // try again on the next input or check
       });
     };
 
     const onInput = () => {
       lastInput = Date.now();
-      set(SetPresence.Online);
+      set('online');
     };
     const check = () => {
-      if (inCallRef.current || Date.now() - lastInput < IDLE_MS) set(SetPresence.Online);
-      else set(SetPresence.Unavailable);
+      if (inCallRef.current || Date.now() - lastInput < IDLE_MS) set('online');
+      else set('unavailable');
     };
     // Closing the tab: tell the server right away. keepalive lets the request finish after the
     // page is gone (a normal call through the SDK would be cancelled).
     const onPageHide = () => {
-      const userId = mx.getUserId();
-      const token = mx.getAccessToken();
+      const userId = mx.session.userId;
+      const token = mx.session.accessToken;
       if (!userId || !token) return;
       fetch(
-        `${mx.getHomeserverUrl()}/_matrix/client/v3/presence/${encodeURIComponent(userId)}/status`,
+        `${mx.session.baseUrl}/_matrix/client/v3/presence/${encodeURIComponent(userId)}/status`,
         {
           method: 'PUT',
           keepalive: true,
@@ -65,7 +67,7 @@ export function SpearPresence() {
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', onPageShow);
     const timer = window.setInterval(check, CHECK_MS);
-    set(SetPresence.Online);
+    set('online');
 
     return () => {
       INPUT_EVENTS.forEach((type) => window.removeEventListener(type, onInput));
@@ -77,7 +79,7 @@ export function SpearPresence() {
 
   // Joining a call counts as activity, so you're green straight away.
   useEffect(() => {
-    if (inCall) mx.setPresence({ presence: SetPresence.Online }).catch(() => undefined);
+    if (inCall) request(mx, 'PUT', '/presence/' + enc(mx.session.userId) + '/status', { presence: 'online' }).catch(() => undefined);
   }, [mx, inCall]);
 
   return null;

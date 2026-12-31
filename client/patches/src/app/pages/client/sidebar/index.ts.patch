@@ -1,8 +1,8 @@
 diff --git a/src/app/pages/client/sidebar/index.ts b/src/app/pages/client/sidebar/index.ts
-index d44cfaa..2531422 100644
+index c1d57df..2d076e0 100644
 --- a/src/app/pages/client/sidebar/index.ts
 +++ b/src/app/pages/client/sidebar/index.ts
-@@ -6,3 +6,7 @@ export * from './ExploreTab';
+@@ -15,3 +15,7 @@ export * from './ExploreTab';
  export * from './SettingsTab';
  export * from './UnverifiedTab';
  export * from './SearchTab';

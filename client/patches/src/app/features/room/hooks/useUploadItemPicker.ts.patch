@@ -1,0 +1,12 @@
+diff --git a/src/app/features/room/hooks/useUploadItemPicker.ts b/src/app/features/room/hooks/useUploadItemPicker.ts
+index 5c50e59..e1d332a 100644
+--- a/src/app/features/room/hooks/useUploadItemPicker.ts
++++ b/src/app/features/room/hooks/useUploadItemPicker.ts
+@@ -64,6 +64,7 @@ export const useUploadItemPicker = (
+   const dropZoneVisible = useFileDropZone(dropAreaRef, handleFiles);
+ 
+   return {
++    handleFiles,
+     pickFile,
+     handlePaste,
+     dropZoneVisible,

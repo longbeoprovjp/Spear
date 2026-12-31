@@ -2,7 +2,7 @@
 // and blocked logins, locked accounts, scans for things like /wp-admin or /.env, and the
 // addresses behind them. Data: Caddy's access log of requests without a signed-in session,
 // plus the login guard (api/src/security.rs, api/src/login.rs).
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -20,7 +20,7 @@ import {
 import { Page, PageContent, PageHeader } from '../../../components/page';
 import { SequenceCard } from '../../../components/sequence-card';
 import { SequenceCardStyle } from '../styles.css';
-import { useMatrixClient } from '../../../hooks/useMatrixClient';
+import { useClient } from '../../../hooks/useClient';
 import { getSecurityReport, SecurityKind, SecurityReport } from '../../../plugins/spear/api';
 
 const RANGES = [
@@ -253,21 +253,27 @@ type SecurityProps = {
   requestClose: () => void;
 };
 export function Security({ requestClose }: SecurityProps) {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const [hours, setHours] = useState(24);
   const [report, setReport] = useState<SecurityReport>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
 
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    latest.current += 1;
+    const id = latest.current;
     setLoading(true);
     setError(undefined);
     try {
-      setReport(await getSecurityReport(mx, hours));
+      const result = await getSecurityReport(mx, hours);
+      if (id === latest.current) setReport(result);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (id === latest.current) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
     } finally {
-      setLoading(false);
+      if (id === latest.current) setLoading(false);
     }
   }, [mx, hours]);
 

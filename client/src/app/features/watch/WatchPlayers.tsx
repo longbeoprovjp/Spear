@@ -1,10 +1,13 @@
 // Spear: the three players a watch room can show, behind one small interface so the sync logic
 // doesn't care which is active. YouTube uses its official IFrame API (privacy-enhanced
 // youtube-nocookie host), SoundCloud its Widget API, and direct links / uploads a plain <video>.
-// Spear never blocks or skips ads; YouTube's terms forbid that for apps using its player.
+// Private Spear only (never in Spear_Public): in the Spear desktop app with "Ad-free YouTube" switched on,
+// YouTube videos play from their streams instead (the app's yt-dlp finds them; hls.js plays them), with
+// SponsorBlock's community-marked sponsor reads skipped. Browsers keep YouTube's own player.
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import Hls from 'hls.js';
 import { Box, Spinner, Text } from 'folds';
-import { useMatrixClient } from '../../hooks/useMatrixClient';
+import { useClient } from '../../hooks/useClient';
 import { useMediaAuthentication } from '../../hooks/useMediaAuthentication';
 import { loadMediaUrl } from '../../plugins/spear/gallery';
 import { WatchItem } from '../../plugins/spear/watch';
@@ -80,6 +83,160 @@ const loadYouTube = () =>
 const loadSoundCloud = () => loadScript('https://w.soundcloud.com/player/api.js', () => !!window.SC?.Widget);
 
 const frameStyle: React.CSSProperties = { width: '100%', height: '100%', border: 0, display: 'block' };
+
+/** The desktop app's ad-free YouTube bridge (desktop/shell/src/web-preload.js), when there is one. */
+type DesktopYouTube = {
+  status: () => Promise<{ enabled: boolean; ready: boolean }>;
+  resolve: (videoId: string) => Promise<{ type: 'hls' | 'file'; url: string; title?: string }>;
+};
+const desktopYouTube = (): DesktopYouTube | undefined =>
+  (window as unknown as { spearDesktop?: { youtube?: DesktopYouTube } }).spearDesktop?.youtube;
+
+/** Whether this window plays YouTube ad-free: the desktop app, switched on, with yt-dlp there. */
+export function useAdFree(): boolean | undefined {
+  const [on, setOn] = useState<boolean | undefined>(desktopYouTube() ? undefined : false);
+  useEffect(() => {
+    const yt = desktopYouTube();
+    if (!yt) return;
+    yt.status()
+      .then((st) => setOn(st.enabled && st.ready))
+      .catch(() => setOn(false));
+  }, []);
+  return on;
+}
+
+type Segment = [number, number];
+const SKIP = ['sponsor', 'selfpromo', 'interaction'];
+
+/** SponsorBlock's marked segments for a video. Asks by the first 4 hex digits of the video's SHA-256, so
+ * SponsorBlock never learns which video it is (k-anonymity: it answers with every video sharing them). */
+async function sponsorSegments(videoId: string): Promise<Segment[]> {
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(videoId))))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  const url = `https://sponsor.ajay.app/api/skipSegments/${hash.slice(0, 4)}?categories=${encodeURIComponent(
+    JSON.stringify(SKIP)
+  )}`;
+  const res = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+  if (!res.ok) return [];
+  const all = (await res.json()) as { videoID: string; segments: { segment: Segment; category: string }[] }[];
+  const mine = all.find((v) => v.videoID === videoId);
+  return (mine?.segments ?? [])
+    .filter((x) => SKIP.includes(x.category) && x.segment[1] - x.segment[0] >= 1)
+    .map((x) => x.segment);
+}
+
+const AdFreeYouTubePlayer = forwardRef<PlayerHandle, Props & { onGiveUp: () => void }>(
+  ({ item, onGiveUp, ...ev }, ref) => {
+    const video = useRef<HTMLVideoElement>(null);
+    const [loading, setLoading] = useState(true);
+    const segments = useRef<Segment[]>([]);
+    const evRef = useRef(ev);
+    evRef.current = ev;
+    const giveUp = useRef(onGiveUp);
+    giveUp.current = onGiveUp;
+
+    useImperativeHandle(ref, () => ({
+      play: () => {
+        video.current?.play().catch(() => undefined);
+      },
+      pause: () => video.current?.pause(),
+      seek: (s) => {
+        if (video.current) video.current.currentTime = s;
+      },
+      time: () => video.current?.currentTime ?? 0,
+      duration: () => (Number.isFinite(video.current?.duration) ? video.current!.duration : 0),
+      playing: () => !!video.current && !video.current.paused && !video.current.ended,
+    }));
+
+    useEffect(() => {
+      const yt = desktopYouTube();
+      const el = video.current;
+      if (!yt || !el || !item.videoId) return undefined;
+      let alive = true;
+      let hls: Hls | undefined;
+      setLoading(true);
+      segments.current = [];
+      sponsorSegments(item.videoId)
+        .then((s) => {
+          if (alive) segments.current = s;
+        })
+        .catch(() => undefined); // SponsorBlock down: just no skips
+      yt.resolve(item.videoId)
+        .then((r) => {
+          if (!alive) return;
+          if (r.title) evRef.current.onTitle(r.title);
+          if (r.type === 'hls' && Hls.isSupported()) {
+            hls = new Hls({ startPosition: item.start ?? 0, capLevelToPlayerSize: true });
+            hls.on(Hls.Events.ERROR, (_e, data) => {
+              if (data.fatal && alive) giveUp.current();
+            });
+            hls.loadSource(r.url);
+            hls.attachMedia(el);
+          } else {
+            el.src = r.url;
+            if (item.start) el.currentTime = item.start;
+          }
+        })
+        .catch(() => alive && giveUp.current());
+      return () => {
+        alive = false;
+        hls?.destroy();
+        el.removeAttribute('src');
+        el.load();
+      };
+    }, [item.videoId, item.start]);
+
+    const onTime = () => {
+      const el = video.current;
+      if (!el || el.paused) return;
+      const t = el.currentTime;
+      const seg = segments.current.find(([a, b]) => t >= a && t < b - 0.5);
+      if (!seg) return;
+      const [, end] = seg;
+      el.currentTime = end; // reported as a seek: the room skips it too
+    };
+
+    return (
+      <Box style={{ width: '100%', height: '100%', position: 'relative', background: '#000' }}>
+        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+        <video
+          ref={video}
+          controls
+          playsInline
+          style={{ ...frameStyle, background: '#000', objectFit: 'contain' }}
+          onLoadedMetadata={() => {
+            setLoading(false);
+            evRef.current.onReady();
+          }}
+          onPlay={() => evRef.current.onPlay()}
+          onPause={() => {
+            if (!video.current?.ended) evRef.current.onPause();
+          }}
+          onSeeked={() => evRef.current.onSeek(video.current?.currentTime ?? 0)}
+          onTimeUpdate={onTime}
+          onEnded={() => evRef.current.onEnded()}
+        />
+        {loading && (
+          <Box
+            style={{ position: 'absolute', inset: 0 }}
+            direction="Column"
+            alignItems="Center"
+            justifyContent="Center"
+            gap="200"
+          >
+            <Spinner size="400" />
+            <Text size="T300" style={{ color: '#fff' }}>
+              Finding the video (ad-free)…
+            </Text>
+          </Box>
+        )}
+      </Box>
+    );
+  }
+);
+
+
 
 const YouTubePlayer = forwardRef<PlayerHandle, Props>(({ item, ...ev }, ref) => {
   const host = useRef<HTMLDivElement>(null);
@@ -206,7 +363,7 @@ const SoundCloudPlayer = forwardRef<PlayerHandle, Props>(({ item, ...ev }, ref) 
 });
 
 const FilePlayer = forwardRef<PlayerHandle, Props>(({ item, ...ev }, ref) => {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const useAuthentication = useMediaAuthentication();
   const video = useRef<HTMLVideoElement>(null);
   const [src, setSrc] = useState<string | undefined>(item.kind === 'file' ? item.url : undefined);
@@ -237,7 +394,10 @@ const FilePlayer = forwardRef<PlayerHandle, Props>(({ item, ...ev }, ref) => {
     return () => {
       alive = false;
     };
-  }, [mx, item, useAuthentication]);
+    // Not `item`: every pause or seek brings a new object for the same video, and loading it again would
+    // start it from the beginning.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mx, item.id, useAuthentication]);
 
   useEffect(() => evRef.current.onTitle(item.title), [item.title]);
 
@@ -271,9 +431,18 @@ const FilePlayer = forwardRef<PlayerHandle, Props>(({ item, ...ev }, ref) => {
   );
 });
 
+/** YouTube in a watch room: ad-free in the desktop app when it can, else YouTube's own player. */
+const YouTubeChoice = forwardRef<PlayerHandle, Props>((props, ref) => {
+  const adFree = useAdFree();
+  const [failed, setFailed] = useState(false);
+  if (adFree === undefined) return <Box style={{ width: '100%', height: '100%', background: '#000' }} />;
+  if (adFree && !failed) return <AdFreeYouTubePlayer ref={ref} {...props} onGiveUp={() => setFailed(true)} />;
+  return <YouTubePlayer ref={ref} {...props} />;
+});
+
 export const WatchPlayer = forwardRef<PlayerHandle, Props>((props, ref) => {
   const { item } = props;
-  if (item.kind === 'youtube') return <YouTubePlayer key={item.id} ref={ref} {...props} />;
+  if (item.kind === 'youtube') return <YouTubeChoice key={item.id} ref={ref} {...props} />;
   if (item.kind === 'soundcloud') return <SoundCloudPlayer key={item.id} ref={ref} {...props} />;
   return <FilePlayer key={item.id} ref={ref} {...props} />;
 });

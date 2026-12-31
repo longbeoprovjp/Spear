@@ -1,3 +1,6 @@
+import { request, enc } from '../../plugins/spear/matrix';
+import { useRoomMembersAPI } from '../../hooks/useRoomMembers';
+import { uploadContent } from '../../plugins/spear/matrix';
 // Spear: the Watch Together panel shown above the call in watch rooms. Only people in the room's
 // call ("watchers") see the player and control it; everyone else is asked to join the call first.
 // Watchers control playback:
@@ -6,8 +9,7 @@
 // state from plugins/spear/watch.ts and nudges itself back in sync when it drifts.
 import React, { ChangeEventHandler, FormEventHandler, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Button, Chip, color, config, Icon, IconButton, Icons, Input, Text } from 'folds';
-import { Room } from 'matrix-js-sdk';
-import { useMatrixClient } from '../../hooks/useMatrixClient';
+import { useClient } from '../../hooks/useClient';
 import { useCallMembers, useCallSession } from '../../hooks/useCall';
 import { encryptFile, getMxIdLocalPart } from '../../utils/matrix';
 import { inspectLink } from '../../plugins/spear/linkSafety';
@@ -19,6 +21,7 @@ import {
   WatchItem,
 } from '../../plugins/spear/watch';
 import { PlayerHandle, WatchPlayer } from './WatchPlayers';
+import { DeArrowThumb, DeArrowTitle } from './dearrow';
 
 const KIND_LABEL: Record<WatchItem['kind'], string> = {
   youtube: 'YouTube',
@@ -37,18 +40,19 @@ const clock = (s: number) => {
 
 // The cleanup bot (api/src/watch.rs) deletes the room once everyone has left the call. It has to
 // be in the room to see that, so whoever opens a watch room invites it if it isn't there yet.
-function useInviteCleanupBot(room: Room) {
-  const mx = useMatrixClient();
+function useInviteCleanupBot(room: string) {
+  const members = useRoomMembersAPI();
+  const mx = useClient();
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/watch/bot', { headers: { Authorization: `Bearer ${mx.getAccessToken() ?? ''}` } })
+    fetch('/api/watch/bot', { headers: { Authorization: `Bearer ${mx.session.accessToken ?? ''}` } })
       .then((res) => (res.ok ? res.json() : undefined))
       .then((body) => {
         const bot: unknown = body?.user_id;
         if (cancelled || typeof bot !== 'string') return;
-        const membership = room.getMember(bot)?.membership;
+        const membership = members.getMembership(bot);
         if (membership === 'join' || membership === 'invite') return;
-        mx.invite(room.roomId, bot).catch(() => undefined);
+        request(mx, 'POST', '/rooms/' + enc(room) + '/invite', {user_id: bot}).catch(() => undefined);
       })
       .catch(() => undefined);
     return () => {
@@ -57,9 +61,10 @@ function useInviteCleanupBot(room: Room) {
   }, [mx, room]);
 }
 
-function WatchPlayerPanel({ room, isWatcher }: { room: Room; isWatcher: (userId: string) => boolean }) {
-  const mx = useMatrixClient();
-  const me = mx.getSafeUserId();
+function WatchPlayerPanel({ room, isWatcher }: { room: string; isWatcher: (userId: string) => boolean }) {
+  const members = useRoomMembersAPI();
+  const mx = useClient();
+  const me = mx.session.userId;
   const { state, update, latest } = useWatchSync(mx, room, isWatcher);
   const player = useRef<PlayerHandle>(null);
   const ready = useRef(false);
@@ -78,7 +83,7 @@ function WatchPlayerPanel({ room, isWatcher }: { room: Room; isWatcher: (userId:
   const hush = (ms = 1500) => {
     quietUntil.current = Date.now() + ms;
   };
-  const name = (userId: string) => room.getMember(userId)?.name ?? getMxIdLocalPart(userId) ?? userId;
+  const name = (userId: string) => members.getName(userId) ?? getMxIdLocalPart(userId) ?? userId;
 
   // Follow the shared state: play/pause, and seek when more than a little off.
   const follow = useCallback(() => {
@@ -212,8 +217,8 @@ function WatchPlayerPanel({ room, isWatcher }: { room: Room; isWatcher: (userId:
     setError(undefined);
     try {
       setUpload('Preparing…');
-      const encrypted = room.hasEncryptionStateEvent() ? await encryptFile(file) : undefined;
-      const res = await mx.uploadContent(encrypted?.file ?? file, {
+      const encrypted = mx.encryptedRooms.read.has(room) ? await encryptFile(file) : undefined;
+      const res = await uploadContent(mx, encrypted?.file ?? file, {
         name: file.name,
         type: encrypted ? 'application/octet-stream' : file.type,
         includeFilename: false,
@@ -224,8 +229,8 @@ function WatchPlayerPanel({ room, isWatcher }: { room: Room; isWatcher: (userId:
       // So the cleanup bot deletes the file together with the room (it can't read encrypted rooms).
       fetch('/api/watch/uploads', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${mx.getAccessToken() ?? ''}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ room_id: room.roomId, mxc }),
+        headers: { Authorization: `Bearer ${mx.session.accessToken ?? ''}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ room_id: room, mxc }),
       }).catch(() => undefined);
       add({
         id: newItemId(),
@@ -322,14 +327,19 @@ function WatchPlayerPanel({ room, isWatcher }: { room: Room; isWatcher: (userId:
                 update({ position: scrub });
                 setScrub(undefined);
               }}
-              style={{ flexGrow: 1, minWidth: 0 }}
+              // index.css takes the bar away from every input; without it there is only a dot.
+              style={{ flexGrow: 1, minWidth: 0, appearance: 'auto' }}
             />
             <IconButton size="300" radii="300" variant="Secondary" aria-label="Skip to next" onClick={skip}>
               <Icon size="100" src={Icons.ArrowRight} />
             </IconButton>
           </Box>
           <Text size="T200" priority="300" truncate>
-            {KIND_LABEL[item.kind]} · <b>{title ?? item.title}</b> · added by {name(item.by)}
+            {KIND_LABEL[item.kind]} ·{' '}
+            <b>
+              <DeArrowTitle videoId={item.kind === 'youtube' ? item.videoId : undefined} fallback={title ?? item.title} />
+            </b>{' '}
+            · added by {name(item.by)}
             {state && state.by && state.seq > 0 ? ` · last change by ${name(state.by)}` : ''}
           </Text>
         </Box>
@@ -371,9 +381,10 @@ function WatchPlayerPanel({ room, isWatcher }: { room: Room; isWatcher: (userId:
               <Text size="T200" style={{ width: '1.5rem', flexShrink: 0 }} priority="300">
                 {i + 1}
               </Text>
+              {q.kind === 'youtube' && q.videoId && <DeArrowThumb videoId={q.videoId} />}
               <Box grow="Yes" direction="Column" style={{ minWidth: 0 }}>
                 <Text size="T300" truncate>
-                  {q.title}
+                  <DeArrowTitle videoId={q.kind === 'youtube' ? q.videoId : undefined} fallback={q.title} />
                 </Text>
                 <Text size="T200" priority="300" truncate>
                   {KIND_LABEL[q.kind]} · added by {name(q.by)}
@@ -393,13 +404,14 @@ function WatchPlayerPanel({ room, isWatcher }: { room: Room; isWatcher: (userId:
   );
 }
 
-export function WatchPanel({ room }: { room: Room }) {
-  const mx = useMatrixClient();
+export function WatchPanel({ roomId: room }: { roomId: string }) {
+  const mx = useClient();
   const callMembers = useCallMembers(useCallSession(room));
-  const me = mx.getSafeUserId();
-  const myDevice = mx.getDeviceId();
-  const watching = callMembers.some((m) => m.sender === me && m.deviceId === myDevice);
-  const watcherIds = useMemo(() => new Set(callMembers.map((m) => m.sender)), [callMembers]);
+  const me = mx.session.userId;
+  const myDevice = mx.session.deviceId;
+  // Legacy call.member events store the device id in event content.
+  const watching = callMembers.some((m) => m.userId === me && myDevice === (m.deviceId ?? (m.event.content as { device_id?: string }).device_id));
+  const watcherIds = useMemo(() => new Set(callMembers.map((m) => m.userId)), [callMembers]);
   const isWatcher = useCallback((userId: string) => watcherIds.has(userId), [watcherIds]);
   useInviteCleanupBot(room);
 

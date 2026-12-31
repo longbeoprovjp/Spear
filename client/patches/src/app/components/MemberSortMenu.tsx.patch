@@ -1,0 +1,21 @@
+diff --git a/src/app/components/MemberSortMenu.tsx b/src/app/components/MemberSortMenu.tsx
+index eadf3e1..3c4b1db 100644
+--- a/src/app/components/MemberSortMenu.tsx
++++ b/src/app/components/MemberSortMenu.tsx
+@@ -11,6 +11,7 @@ import FocusTrap from 'focus-trap-react';
+ import React from 'react';
+ import { config, Menu, MenuItem, Text } from 'folds';
+ import { stopPropagation } from '../utils/keyboard';
++import { useRoomMembersAPI } from '../hooks/useRoomMembers';
+ import { useMemberSortMenu } from '../hooks/useMemberSort';
+ 
+ type MemberSortMenuProps = {
+@@ -19,7 +20,7 @@ type MemberSortMenuProps = {
+   onSelect: (index: number) => void;
+ };
+ export function MemberSortMenu({ selected, onSelect, requestClose }: MemberSortMenuProps) {
+-  const memberSortMenu = useMemberSortMenu();
++  const memberSortMenu = useMemberSortMenu(useRoomMembersAPI().getName);
+ 
+   return (
+     <FocusTrap

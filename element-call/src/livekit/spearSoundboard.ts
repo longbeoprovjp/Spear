@@ -16,6 +16,7 @@ import {
 import { logger } from "matrix-js-sdk/lib/logger";
 
 import { widget } from "../widget";
+import { SOUNDBOARD_TRACK, soundboardLevel$ } from "./spearVolumes";
 
 export const SPEAR_PLAY_SOUND_ACTION = "io.spear.play_sound";
 export const SPEAR_STOP_SOUNDS_ACTION = "io.spear.stop_sounds";
@@ -25,7 +26,7 @@ const MAX_SECONDS = 120;
 const MAX_CONCURRENT = 3;
 /** Clips are mixed at this level so they don't drown out voices. */
 const SEND_GAIN = 0.7;
-/** How loud the sender hears their own clip locally. */
+/** How loud the sender hears their own clip locally, at 100% soundboard volume. */
 const LOCAL_GAIN = 0.5;
 
 interface PlaySoundData {
@@ -37,14 +38,24 @@ interface PlaySoundData {
 let room: LivekitRoom | undefined;
 let ctx: AudioContext | undefined;
 let mixBus: GainNode | undefined;
+let localBus: GainNode | undefined;
 let publication: LocalTrackPublication | undefined;
 let publishing: Promise<void> | undefined;
 let playing = 0;
+let call = 0;
+/** How often "Stop sounds" was pressed: a clip still loading then doesn't start any more. */
+let stops = 0;
 /** Clips playing right now, so "Stop sounds" can cut them off. */
 const active = new Set<AudioBufferSourceNode>();
 
+// The sender's own soundboard volume also counts for their own clips, while they play.
+soundboardLevel$.subscribe((level) => {
+  if (localBus) localBus.gain.value = LOCAL_GAIN * level;
+});
+
 /** Stops every clip this person started; they stop for everyone in the call. */
 function stopAll(): number {
+  stops++;
   const n = active.size;
   for (const source of [...active]) {
     try {
@@ -85,6 +96,7 @@ for (const type of ["pointerdown", "keydown", "touchstart"]) {
 
 /** Called by Publisher when a call connects/disconnects. */
 export function attachSoundboardRoom(lkRoom: LivekitRoom): void {
+  if (room && room !== lkRoom) detachSoundboardRoom(room);
   room = lkRoom;
   listenForSounds();
 }
@@ -130,7 +142,9 @@ export function detachSoundboardRoom(lkRoom: LivekitRoom): void {
   ctx?.close().catch(() => undefined);
   ctx = undefined;
   mixBus = undefined;
+  localBus = undefined;
   playing = 0;
+  call++; // Old clips mustn't give back a place in the next call.
 }
 
 async function ensurePublished(lkRoom: LivekitRoom): Promise<AudioContext> {
@@ -138,43 +152,64 @@ async function ensurePublished(lkRoom: LivekitRoom): Promise<AudioContext> {
     ctx = new AudioContext();
     mixBus = ctx.createGain();
     mixBus.gain.value = SEND_GAIN;
+    localBus = ctx.createGain();
+    localBus.gain.value = LOCAL_GAIN * soundboardLevel$.value;
+    localBus.connect(ctx.destination);
     publication = undefined;
     publishing = undefined;
   }
+  const audioCtx = ctx;
   if (ctx.state === "suspended") {
     await within(
       ctx.resume(),
       1500,
       "The browser is holding back sound in the call. Click once anywhere in the call view, then try again."
     );
+    if (room !== lkRoom || ctx !== audioCtx) throw new Error("Not in a call");
   }
   if (!publishing) {
     const dest = ctx.createMediaStreamDestination();
-    mixBus!.connect(dest);
+    const bus = mixBus!;
+    bus.connect(dest);
     const [mediaTrack] = dest.stream.getAudioTracks();
-    publishing = lkRoom.localParticipant
+    let connected = true;
+    const disconnect = (): void => {
+      if (!connected) return;
+      connected = false;
+      bus.disconnect(dest);
+    };
+    const publish = lkRoom.localParticipant
       .publishTrack(mediaTrack, {
-        name: "soundboard",
+        name: SOUNDBOARD_TRACK,
         source: Track.Source.Unknown,
         // Clips are music/effects, not speech: keep every frame and full quality.
         dtx: false,
         red: false,
       })
       .then((pub) => {
+        // A timeout doesn't cancel LiveKit's publish.
+        if (room !== lkRoom || publishing !== attempt) {
+          disconnect();
+          lkRoom.localParticipant.unpublishTrack(pub.track ?? mediaTrack).catch(() => undefined);
+          return;
+        }
         publication = pub;
       });
-  }
-  try {
-    await within(
-      publishing!,
+    const attempt: Promise<void> = within(
+      publish,
       5000,
       "Couldn't start the soundboard audio in the call (publishing timed out)."
-    );
-  } catch (e) {
-    publishing = undefined; // try again next time instead of reusing a stuck or failed attempt
-    throw e;
+    ).catch((e) => {
+      disconnect();
+      if (publishing === attempt)
+        publishing = undefined; // try again next time instead of reusing a stuck or failed attempt
+      throw e;
+    });
+    publishing = attempt;
   }
-  return ctx;
+  await publishing;
+  if (room !== lkRoom || ctx !== audioCtx) throw new Error("Not in a call");
+  return audioCtx;
 }
 
 function decodeBase64(b64: string): ArrayBuffer {
@@ -195,29 +230,38 @@ async function play(data: PlaySoundData): Promise<void> {
   }
   if (playing >= MAX_CONCURRENT) throw new Error("Too many sounds at once");
 
-  const audioCtx = await ensurePublished(lkRoom);
-  const buffer = await within(
-    audioCtx.decodeAudioData(decodeBase64(data.audio)),
-    3000,
-    "Couldn't read this sound file (decoding timed out)."
-  );
-  if (buffer.duration > MAX_SECONDS + 0.5)
-    throw new Error("Sound is longer than 2 minutes");
+  const thisCall = call;
+  const thisStop = stops;
+  playing++; // Reserve a place while publishing and decoding.
+  try {
+    const audioCtx = await ensurePublished(lkRoom);
+    const buffer = await within(
+      audioCtx.decodeAudioData(decodeBase64(data.audio)),
+      3000,
+      "Couldn't read this sound file (decoding timed out)."
+    );
+    if (room !== lkRoom || call !== thisCall) throw new Error("Not in a call");
+    if (stops !== thisStop) {
+      playing--;
+      return;
+    }
+    if (buffer.duration > MAX_SECONDS + 0.5)
+      throw new Error("Sound is longer than 2 minutes");
 
-  const source = audioCtx.createBufferSource();
-  source.buffer = buffer;
-  source.connect(mixBus!);
-  const local = audioCtx.createGain();
-  local.gain.value = LOCAL_GAIN;
-  source.connect(local).connect(audioCtx.destination);
+    const source = audioCtx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(mixBus!);
+    source.connect(localBus!);
 
-  playing++;
-  active.add(source);
-  source.onended = (): void => {
-    active.delete(source);
-    playing = Math.max(0, playing - 1);
-    source.disconnect();
-    local.disconnect();
-  };
-  source.start();
+    source.onended = (): void => {
+      active.delete(source);
+      if (call === thisCall) playing = Math.max(0, playing - 1);
+      source.disconnect();
+    };
+    source.start();
+    active.add(source);
+  } catch (e) {
+    if (call === thisCall) playing = Math.max(0, playing - 1);
+    throw e;
+  }
 }

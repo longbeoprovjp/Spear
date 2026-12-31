@@ -1,14 +1,17 @@
 diff --git a/src/app/pages/client/SidebarNav.tsx b/src/app/pages/client/SidebarNav.tsx
-index a2e1b68..194140a 100644
+index f7c6138..8deee82 100644
 --- a/src/app/pages/client/SidebarNav.tsx
 +++ b/src/app/pages/client/SidebarNav.tsx
-@@ -1,4 +1,4 @@
+@@ -7,7 +7,7 @@ https://cinny.in
+ Please see LICENSE file in root of repository for full details.
+ */
+ 
 -import React, { useRef } from 'react';
 +import React, { ReactNode, useRef } from 'react';
  import { Scroll } from 'folds';
  
  import {
-@@ -16,9 +16,22 @@ import {
+@@ -25,9 +25,22 @@ import {
    SettingsTab,
    UnverifiedTab,
    SearchTab,
@@ -31,7 +34,7 @@ index a2e1b68..194140a 100644
  export function SidebarNav() {
    const scrollRef = useRef<HTMLDivElement>(null);
  
-@@ -28,13 +41,33 @@ export function SidebarNav() {
+@@ -37,13 +50,33 @@ export function SidebarNav() {
          scrollable={
            <Scroll ref={scrollRef} variant="Background" size="0">
              <SidebarStack>
@@ -69,7 +72,7 @@ index a2e1b68..194140a 100644
                <CreateTab />
              </SidebarStack>
            </Scroll>
-@@ -45,8 +78,12 @@ export function SidebarNav() {
+@@ -54,8 +87,12 @@ export function SidebarNav() {
              <SidebarStack>
                <SearchTab />
                <UnverifiedTab />

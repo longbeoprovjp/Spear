@@ -6,10 +6,10 @@ the sharer sees each simulcast layer they send and what limits the encoder. Show
 */
 
 import { type FC, useEffect, useRef, useState } from "react";
-import { type TrackReferenceOrPlaceholder } from "@livekit/components-core";
-import { LocalTrack, RemoteTrack, Track } from "livekit-client";
+import { type VideoMediaTrack } from "@element-hq/matrixrtc-sdk";
 
 import { useShowStreamStats } from "../livekit/spearStreamStats";
+import { useWatching } from "../livekit/spearWatchStreams";
 
 type Prev = Map<string, { bytes: number; ts: number }>;
 
@@ -29,15 +29,15 @@ interface Line {
 }
 
 async function readStats(
-  track: LocalTrack | RemoteTrack,
+  track: VideoMediaTrack,
   prev: Prev
 ): Promise<{ summary: Line; details: Line[] } | undefined> {
-  const report = await track.getRTCStatsReport();
+  const report = await track.readStreamReport?.();
   if (!report) return undefined;
   const codecOf = (id?: string): string =>
     (id && report.get(id)?.mimeType?.replace("video/", "")) || "";
 
-  if (track instanceof RemoteTrack) {
+  if (!track.localStream) {
     let inb: RTCInboundRtpStreamStats | undefined;
     report.forEach((s) => {
       if (s.type === "inbound-rtp" && s.kind === "video") inb = s;
@@ -124,19 +124,22 @@ async function readStats(
 }
 
 export const SpearStreamStats: FC<{
-  video: TrackReferenceOrPlaceholder | undefined;
+  video: VideoMediaTrack | undefined;
 }> = ({ video }) => {
   const show = useShowStreamStats();
   const [stats, setStats] = useState<{ summary: Line; details: Line[] }>();
   const prev = useRef<Prev>(new Map());
-  const track = video?.publication?.track;
-  const isScreenShare = video?.source === Track.Source.ScreenShare;
+  const track = video;
+  const isScreenShare = video?.source === "screenShare";
+  const watching = useWatching(video?.participantIdentity);
+  const receiving = watching || !!video?.localStream;
 
   useEffect(() => {
     if (
       !show ||
       !isScreenShare ||
-      !(track instanceof LocalTrack || track instanceof RemoteTrack)
+      !receiving ||
+      !track?.readStreamReport
     ) {
       setStats(undefined);
       return;
@@ -156,7 +159,7 @@ export const SpearStreamStats: FC<{
       window.clearInterval(timer);
       prev.current = new Map();
     };
-  }, [track, isScreenShare, show]);
+  }, [track, isScreenShare, receiving, show]);
 
   if (!show || !isScreenShare || !stats) return null;
 

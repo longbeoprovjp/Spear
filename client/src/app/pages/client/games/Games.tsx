@@ -25,55 +25,26 @@ import {
   toRem,
 } from 'folds';
 import FocusTrap from 'focus-trap-react';
-import { useNavigate } from 'react-router-dom';
 import { stopPropagation } from '../../../utils/keyboard';
 import { SpearSidePage } from '../SpearSidePage';
-import { useMatrixClient } from '../../../hooks/useMatrixClient';
+import { useClient } from '../../../hooks/useClient';
 import { copyToClipboard } from '../../../utils/dom';
-import { getPlayTogetherPath } from '../../pathUtils';
+import { useStartGame } from '../../../hooks/useStartGame';
+import {
+  BUSY,
+  Game,
+  GameStatus,
+  listGames,
+  pollGames,
+  requestGame,
+  setGameRunning,
+  STATUS_LABEL,
+} from '../../../plugins/spear/games';
+import { byName, nameMatches } from '../../../plugins/spear/nameFilter';
+import { GameKind, GameKindFilter, SearchField } from '../SpearFilter';
 import { PLAY_GAMES, PlayGame } from './playGames';
 
-type GameStatus =
-  | 'stopped'
-  | 'installing'
-  | 'starting'
-  | 'running'
-  | 'stopping'
-  | 'needs_setup'
-  | 'error';
-
-type Game = {
-  id: string;
-  name: string;
-  description: string;
-  status: GameStatus;
-  join: string;
-  copy?: { label: string; value: string }[];
-  message: string | null;
-  /** /api/games/<id>/picture?v=..., when server/game-pictures has one. */
-  picture: string | null;
-  /** Info popup (from games.json). `description` is shown there as notes about our server. */
-  about: string;
-  link: string;
-  developer: string;
-  publisher: string;
-  released: string;
-  genres: string[];
-};
-
-const POLL_MS = 3000;
-
-const STATUS_LABEL: Record<GameStatus, string> = {
-  stopped: 'Offline',
-  installing: 'Downloading…',
-  starting: 'Starting…',
-  running: 'Online',
-  stopping: 'Stopping…',
-  needs_setup: 'Needs setup',
-  error: 'Error',
-};
-
-const BUSY: GameStatus[] = ['installing', 'starting', 'stopping'];
+const SORTED_PLAY_GAMES = [...PLAY_GAMES].sort(byName);
 const TITLE = 'Games';
 const SUBTITLE = 'Play a game together in Spear, or start one of our game servers.';
 /** Smallest tile width; tiles are square and the grid fits as many as the width allows. */
@@ -248,10 +219,10 @@ function GameTile({
   const busy = sending || BUSY.includes(game.status);
   const running = game.status === 'running';
 
-  const act = async () => {
+  const act = async (action: 'start' | 'stop') => {
     setSending(true);
     try {
-      await onAction(game.id, running ? 'stop' : 'start');
+      await onAction(game.id, action);
     } finally {
       setSending(false);
     }
@@ -383,7 +354,7 @@ function GameTile({
           variant={running ? 'Critical' : 'Primary'}
           fill="Solid"
           disabled={busy || game.status === 'needs_setup'}
-          onClick={act}
+          onClick={() => act(running ? 'stop' : 'start')}
           before={<Icon size="100" src={running ? Icons.Power : Icons.Play} filled />}
         >
           <Text size="B400">{running ? 'Stop' : 'Start'}</Text>
@@ -396,7 +367,7 @@ function GameTile({
 
 /** Same size and layout as a game server tile: the mark in the middle, name and Play at the bottom. */
 function PlayTile({ game }: { game: PlayGame }) {
-  const navigate = useNavigate();
+  const { start, starting, error } = useStartGame();
   const [info, setInfo] = useState(false);
   return (
     <Box
@@ -459,11 +430,23 @@ function PlayTile({ game }: { game: PlayGame }) {
           radii="300"
           variant="Primary"
           fill="Solid"
-          onClick={() => navigate(getPlayTogetherPath(game.id))}
-          before={<Icon size="100" src={game.embed ? Icons.Play : Icons.External} filled />}
+          disabled={!!starting}
+          onClick={() => start(game)}
+          before={
+            starting === game.id ? (
+              <Spinner size="100" variant="Primary" fill="Solid" />
+            ) : (
+              <Icon size="100" src={game.embed ? Icons.Play : Icons.External} filled />
+            )
+          }
         >
           <Text size="B400">{game.embed ? 'Play' : 'Open in a new tab'}</Text>
         </Button>
+        {error && (
+          <Text size="T200" style={{ color: color.Critical.Main }}>
+            {error}
+          </Text>
+        )}
       </Box>
       {info && <InfoPopup game={{ ...game, picture: null }} onClose={() => setInfo(false)} />}
     </Box>
@@ -577,80 +560,87 @@ function RequestGame({ send }: { send: (name: string, url: string) => Promise<un
 }
 
 export function Games() {
-  const mx = useMatrixClient();
+  const mx = useClient();
   const [games, setGames] = useState<Game[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const call = useCallback(
-    async (path: string, method?: 'GET' | 'POST', json?: unknown) => {
-      const res = await fetch(`/api/games${path}`, {
-        method: method ?? 'GET',
-        headers: {
-          Authorization: `Bearer ${mx.getAccessToken() ?? ''}`,
-          ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        },
-        body: json !== undefined ? JSON.stringify(json) : undefined,
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-      return body;
-    },
-    [mx]
-  );
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState<GameKind>('all');
 
   const refresh = useCallback(async () => {
     try {
-      setGames(await call(''));
+      setGames(await listGames(mx));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [call]);
+  }, [mx]);
 
-  useEffect(() => {
-    refresh();
-    const timer = window.setInterval(refresh, POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
+  useEffect(() => pollGames(refresh), [refresh]);
 
   const onAction = async (id: string, action: 'start' | 'stop') => {
     try {
-      await call(`/${id}/${action}`, 'POST');
+      await setGameRunning(mx, id, action);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
     await refresh();
   };
 
+  const playGames =
+    kind === 'servers' ? [] : SORTED_PLAY_GAMES.filter((g) => nameMatches(g.name, query));
+  const servers = kind === 'play' ? [] : (games ?? []).filter((g) => nameMatches(g.name, query));
+  const showSetup = kind !== 'play' && games?.length === 0 && !query.trim();
+  const noMatches =
+    (kind === 'play' || games !== null) &&
+    playGames.length === 0 &&
+    servers.length === 0 &&
+    !showSetup;
+
   const tiles = (
     <Box direction="Column" gap="400">
-      <Text size="H5">Play together</Text>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: `repeat(auto-fill, minmax(${TILE_MIN}, 1fr))`,
-          gap: config.space.S400,
-        }}
-      >
-        {PLAY_GAMES.map((g) => (
-          <PlayTile key={g.id} game={g} />
-        ))}
-      </div>
-      <Text size="H5" style={{ marginTop: config.space.S400 }}>
-        Game servers
-      </Text>
-      {error && (
+      <Box gap="200" wrap="Wrap" alignItems="Center">
+        <Box
+          grow="Yes"
+          direction="Column"
+          style={{ minWidth: toRem(180), maxWidth: toRem(320) }}
+        >
+          <SearchField label="Search games" value={query} onChange={setQuery} />
+        </Box>
+        <GameKindFilter value={kind} onChange={setKind} />
+      </Box>
+      {playGames.length > 0 && (
+        <>
+          <Text size="H5">Play together</Text>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: `repeat(auto-fill, minmax(${TILE_MIN}, 1fr))`,
+              gap: config.space.S400,
+            }}
+          >
+            {playGames.map((g) => (
+              <PlayTile key={g.id} game={g} />
+            ))}
+          </div>
+        </>
+      )}
+      {kind !== 'play' && (!query.trim() || servers.length > 0) && (
+        <Text size="H5" style={{ marginTop: config.space.S400 }}>
+          Game servers
+        </Text>
+      )}
+      {kind !== 'play' && error && (
         <Text size="T300" style={{ color: 'var(--tc-critical-normal, #c33)' }}>
           {error}
         </Text>
       )}
-      {games === null && !error && <Spinner />}
-      {games?.length === 0 && (
+      {kind !== 'play' && games === null && !error && <Spinner />}
+      {showSetup && (
         <Text size="T300" priority="300">
-          No games are set up yet. An admin can add them in server/games.json.
+          No game servers are set up yet. An admin can add one with server/add-game.sh.
         </Text>
       )}
-      {games && games.length > 0 && (
+      {servers.length > 0 && (
         <div
           style={{
             display: 'grid',
@@ -658,10 +648,15 @@ export function Games() {
             gap: config.space.S400,
           }}
         >
-          {games.map((g) => (
+          {servers.map((g) => (
             <GameTile key={g.id} game={g} onAction={onAction} />
           ))}
         </div>
+      )}
+      {noMatches && (
+        <Text size="T300" priority="300">
+          No games match.
+        </Text>
       )}
     </Box>
   );
@@ -675,7 +670,7 @@ export function Games() {
           <Text size="T300" priority="300">
             {SUBTITLE}
           </Text>
-          <RequestGame send={(name, url) => call('/requests', 'POST', { name, url })} />
+          <RequestGame send={(name, url) => requestGame(mx, name, url)} />
         </Box>
       }
     >

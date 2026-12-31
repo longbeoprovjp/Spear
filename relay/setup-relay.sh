@@ -7,7 +7,7 @@
 #   TCP 443        -> home :443 via HAProxy with a PROXY v2 header (keeps visitors' real IPs)
 #   TCP 80         -> home :80  via HAProxy, plain (Let's Encrypt checks and http->https)
 #   TCP 7881, UDP 7882 -> home LiveKit (call media), kernel forwarding (nftables DNAT)
-#   extra ports    -> home game servers, same way (default: tcp:25565 Minecraft)
+#   extra ports    -> home, same way (none by default)
 #
 # Abuse protection (one attacker; a large DDoS from many machines needs the provider's protection):
 #   firewall: inbound only 80/443, Tailscale, and SSH limited to 4 new connections/min per address
@@ -17,14 +17,14 @@
 #
 # Usage (Ubuntu 22.04+/Debian 12+, as root):
 #   sudo ./setup-relay.sh <home-server-tailscale-ip> [proto:port ...]
-#   e.g. sudo ./setup-relay.sh 100.101.102.103 tcp:25565
+#   e.g. sudo ./setup-relay.sh 100.101.102.103
 # Optional: TS_AUTHKEY=tskey-... to join the tailnet without the browser login.
 # Safe to re-run: it rewrites its own config each time.
 #
 # Then, on the home server: SPEAR_PROXY_ALLOW=<this VM's tailscale IP>/32 and
 # SPEAR_RELAY_IP=<this VM's public IP> in server/.env (server/go-public.sh does this).
 # Cloud firewall (provider's web console) must allow inbound TCP 80, 443, 7881, UDP 7882
-# and the game ports.
+# and any extra ports.
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then echo "Run as root (sudo)."; exit 1; fi
@@ -34,7 +34,6 @@ if [[ ! $HOME_IP =~ ^100\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 fi
 shift
 EXTRA=("$@")
-[[ ${#EXTRA[@]} -eq 0 ]] && EXTRA=(tcp:25565)
 
 export DEBIAN_FRONTEND=noninteractive
 echo "==> Packages"
@@ -96,7 +95,7 @@ haproxy -c -q -f /etc/haproxy/haproxy.cfg
 systemctl enable -q haproxy
 systemctl restart haproxy
 
-echo "==> nftables (LiveKit media + game ports, firewall, rate limits)"
+echo "==> nftables (LiveKit media + extra ports, firewall, rate limits)"
 dnat_rules=""
 rate_rules=""
 for p in tcp:7881 udp:7882 "${EXTRA[@]}"; do
@@ -176,7 +175,7 @@ systemctl enable -q spear-relay.service
 
 # Some cloud images (notably Oracle's Ubuntu) ship iptables rules that REJECT everything
 # but SSH. Those would still block us, so open exactly what we need.
-if command -v iptables >/dev/null && iptables -S 2>/dev/null | grep -q -- '-j REJECT'; then
+if command -v iptables >/dev/null && grep -q -- '-j REJECT' <<<"$(iptables -S 2>/dev/null)"; then
   echo "==> Opening the image's built-in iptables firewall"
   for port in 80 443; do
     iptables -C INPUT -p tcp --dport $port -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport $port -j ACCEPT
@@ -186,8 +185,8 @@ if command -v iptables >/dev/null && iptables -S 2>/dev/null | grep -q -- '-j RE
     || iptables -I FORWARD -i tailscale0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
   command -v netfilter-persistent >/dev/null && netfilter-persistent save >/dev/null 2>&1 || true
 fi
-if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
-  echo "WARNING: ufw is active. Allow 80/tcp, 443/tcp, 7881/tcp, 7882/udp and the game ports, and set"
+if command -v ufw >/dev/null && grep -q "Status: active" <<<"$(ufw status)"; then
+  echo "WARNING: ufw is active. Allow 80/tcp, 443/tcp, 7881/tcp, 7882/udp and any extra ports, and set"
   echo "         DEFAULT_FORWARD_POLICY=\"ACCEPT\" in /etc/default/ufw, then 'ufw reload'."
 fi
 

@@ -1,14 +1,17 @@
 diff --git a/src/app/features/settings/Settings.tsx b/src/app/features/settings/Settings.tsx
-index 5e1a20f..12d267d 100644
+index e25eb71..3ade9a6 100644
 --- a/src/app/features/settings/Settings.tsx
 +++ b/src/app/features/settings/Settings.tsx
-@@ -1,4 +1,4 @@
+@@ -7,7 +7,7 @@ https://cinny.in
+ Please see LICENSE file in root of repository for full details.
+ */
+ 
 -import React, { useMemo, useState } from 'react';
 +import React, { useEffect, useMemo, useState } from 'react';
  import {
    Avatar,
    Box,
-@@ -30,9 +30,13 @@ import { Devices } from './devices';
+@@ -38,11 +38,15 @@ import { Devices } from './devices';
  import { EmojisStickers } from './emojis-stickers';
  import { DeveloperTools } from './developer-tools';
  import { About } from './about';
@@ -18,11 +21,13 @@ index 5e1a20f..12d267d 100644
  import { UseStateProvider } from '../../components/UseStateProvider';
  import { stopPropagation } from '../../utils/keyboard';
  import { LogoutDialog } from '../../components/LogoutDialog';
+ import { useClient } from '../../hooks/useClient';
+ import { mxcToHttp } from '../../../client/mxcToHttp';
 +import { startSpearTour } from '../../pages/client/SpearTour';
  
  export enum SettingsPages {
    GeneralPage,
-@@ -42,6 +46,10 @@ export enum SettingsPages {
+@@ -52,6 +56,10 @@ export enum SettingsPages {
    EmojisStickersPage,
    DeveloperToolsPage,
    AboutPage,
@@ -33,7 +38,7 @@ index 5e1a20f..12d267d 100644
  }
  
  type SettingsMenuItem = {
-@@ -50,7 +58,7 @@ type SettingsMenuItem = {
+@@ -60,7 +68,7 @@ type SettingsMenuItem = {
    icon: IconSrc;
  };
  
@@ -42,7 +47,7 @@ index 5e1a20f..12d267d 100644
    useMemo(
      () => [
        {
-@@ -83,13 +91,19 @@ const useSettingsMenuItems = (): SettingsMenuItem[] =>
+@@ -93,47 +101,22 @@ const useSettingsMenuItems = (): SettingsMenuItem[] =>
          name: 'Developer Tools',
          icon: Icons.Terminal,
        },
@@ -62,29 +67,84 @@ index 5e1a20f..12d267d 100644
 +    [admin]
    );
  
- type SettingsProps = {
-@@ -111,7 +125,16 @@ export function Settings({ initialPage, requestClose }: SettingsProps) {
+-type NavigationListProps = {
+-  activePage?: SettingsPages;
+-  setActivePage: (page: SettingsPages) => void;
+-};
+-function NavigationList({ activePage, setActivePage }: NavigationListProps) {
+-  const menuItems = useSettingsMenuItems();
+ 
+-  return (
+-    <div style={{ flexGrow: 1 }}>
+-      {menuItems.map((item) => (
+-        <MenuItem
+-          key={item.name}
+-          variant="Background"
+-          radii="400"
+-          aria-pressed={activePage === item.page}
+-          before={<Icon src={item.icon} size="100" filled={activePage === item.page} />}
+-          onClick={() => setActivePage(item.page)}
+-        >
+-          <Text
+-            style={{
+-              fontWeight: activePage === item.page ? config.fontWeight.W600 : undefined,
+-            }}
+-            size="T300"
+-            truncate
+-          >
+-            {item.name}
+-          </Text>
+-        </MenuItem>
+-      ))}
+-    </div>
+-  );
+-}
+ 
+ function LogoutButton() {
+   return (
+@@ -195,6 +178,16 @@ export function Settings({ initialPage, requestClose }: SettingsProps) {
      if (initialPage) return initialPage;
      return screenSize === ScreenSize.Mobile ? undefined : SettingsPages.GeneralPage;
    });
--  const menuItems = useSettingsMenuItems();
 +  // Spear: the Security page is only listed for Spear admins.
 +  const [admin, setAdmin] = useState(false);
 +  useEffect(() => {
 +    let alive = true;
-+    isSpearAdmin(mx).then((a) => alive && setAdmin(a));
++    isSpearAdmin(ct).then((a) => alive && setAdmin(a));
 +    return () => {
 +      alive = false;
 +    };
-+  }, [mx]);
++  }, [ct]);
 +  const menuItems = useSettingsMenuItems(admin);
  
    const handlePageRequestClose = () => {
      if (screenSize === ScreenSize.Mobile) {
-@@ -170,6 +193,20 @@ export function Settings({ initialPage, requestClose }: SettingsProps) {
-                       </Text>
-                     </MenuItem>
-                   ))}
+@@ -234,7 +227,42 @@ export function Settings({ initialPage, requestClose }: SettingsProps) {
+             </PageNavHeader>
+             <Box grow="Yes" direction="Column">
+               <PageNavContent>
+-                <NavigationList activePage={activePage} setActivePage={setActivePage} />
++                <div style={{ flexGrow: 1 }}>
++                  {menuItems.map((item) => (
++                    <MenuItem
++                      key={item.name}
++                      variant="Background"
++                      radii="400"
++                      aria-pressed={activePage === item.page}
++                      before={<Icon src={item.icon} size="100" filled={activePage === item.page} />}
++                      onClick={() => setActivePage(item.page)}
++                    >
++                      <Text
++                        style={{
++                          fontWeight: activePage === item.page ? config.fontWeight.W600 : undefined,
++                        }}
++                        size="T300"
++                        truncate
++                      >
++                        {item.name}
++                      </Text>
++                    </MenuItem>
++                  ))}
 +                  {/* Spear: the quick tour points at the buttons behind Settings, so close it first */}
 +                  <MenuItem
 +                    variant="Background"
@@ -99,10 +159,11 @@ index 5e1a20f..12d267d 100644
 +                      Take the Tour
 +                    </Text>
 +                  </MenuItem>
-                 </div>
++                </div>
                </PageNavContent>
-               <Box style={{ padding: config.space.S200 }} shrink="No" direction="Column">
-@@ -229,6 +266,12 @@ export function Settings({ initialPage, requestClose }: SettingsProps) {
+               <Box style={{ padding: config.space.S200 }} shrink="No" direction="Column" gap="100">
+                 <LogoutButton />
+@@ -263,6 +291,12 @@ export function Settings({ initialPage, requestClose }: SettingsProps) {
          <DeveloperTools requestClose={handlePageRequestClose} />
        )}
        {activePage === SettingsPages.AboutPage && <About requestClose={handlePageRequestClose} />}

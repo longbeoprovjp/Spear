@@ -1,0 +1,13 @@
+diff --git a/src/app/features/common-settings/general/RoomAddress.tsx b/src/app/features/common-settings/general/RoomAddress.tsx
+index 1640529..16e52e9 100644
+--- a/src/app/features/common-settings/general/RoomAddress.tsx
++++ b/src/app/features/common-settings/general/RoomAddress.tsx
+@@ -360,7 +360,7 @@ function LocalAddressesList({
+           </Box>
+         );
+       })}
+-      {error && (
++      {!!error && (
+         <Text size="T200" style={{ color: color.Critical.Main }}>
+           {error instanceof Error ? error.message : 'Unknown Error'}
+         </Text>

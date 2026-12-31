@@ -1,0 +1,13 @@
+diff --git a/sdk/src/api.ts b/sdk/src/api.ts
+index 98fd2dd..430aa22 100644
+--- a/sdk/src/api.ts
++++ b/sdk/src/api.ts
+@@ -278,6 +278,8 @@ export type ResolvedTransport =
+ 
+ /** A membership in the slot, with what the SDK derives from it. No media. */
+ export interface RTCMember {
++  /** Spear desktop's auxiliary screen-only device. */
++  spearScreenHelper?: boolean;
+   local: boolean;
+   /**
+    * The identity this member is known by on its transport for matching

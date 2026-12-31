@@ -1,0 +1,49 @@
+{
+  "settings": [
+    {
+      "env": "SPEAR_MYGAME_PASSWORD",
+      "ask": "Join password (5+ characters)",
+      "secret": true,
+      "min_length": 5
+    }
+  ],
+  "id": "mygame",
+  "name": "My game",
+  "description": "Your notes: how many players, which version, what to install.",
+  "about": "What the game is.",
+  "link": "https://example.com/",
+  "developer": "",
+  "publisher": "",
+  "released": "",
+  "genres": [],
+  "image": "example/mygame-server:1.0.0",
+  "ports": [
+    {
+      "port": 27015,
+      "proto": "udp"
+    }
+  ],
+  "env": {
+    "SERVER_NAME": "Spear",
+    "SERVER_PASSWORD": "$SPEAR_MYGAME_PASSWORD"
+  },
+  "volume": "/data",
+  "extra_volumes": [],
+  "memory_mb": 4096,
+  "requires": {
+    "env": "SPEAR_MYGAME_PASSWORD",
+    "min_length": 5,
+    "message": "No password is set. An admin runs: server/add-game.sh mygame"
+  },
+  "join": "My game → Join by address → {host}:27015. Password: {$SPEAR_MYGAME_PASSWORD}",
+  "copy": [
+    {
+      "label": "Copy address",
+      "value": "{host}:27015"
+    },
+    {
+      "label": "Copy password",
+      "value": "{$SPEAR_MYGAME_PASSWORD}"
+    }
+  ]
+}
