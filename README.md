@@ -44,10 +44,10 @@ self-hosting, networking and Rust on.
 <p align="center"><img src="assets/screenshots/desktop-app.png" alt="The Spear desktop app on Linux: a voice call with four people" width="900"></p>
 
 Spear in its own window on Linux. It adds what a browser tab can't: a tray icon, starting at login, system
-notifications and **Share with GPU**, screen sharing encoded by your graphics card. Everything that reaches into
-your system is off until you switch it on in its settings. Its code isn't in this repository yet.
+notifications, and screen sharing with your computer's sound or encoded by your graphics card. The tray, starting at
+login and notifications are off until you switch them on in its settings. Its code isn't in this repository yet.
 
-<p align="center"><img src="assets/screenshots/desktop-settings.jpg" alt="Desktop app settings: server, tray, start at login, notifications, GPU sharing quality and memory use" width="420"></p>
+<p align="center"><img src="assets/screenshots/desktop-settings.jpg" alt="Desktop app settings: server, tray, start at login, notifications, sharing the computer's sound, GPU sharing quality and memory use" width="420"></p>
 
 ### Native app (currently being built)
 
