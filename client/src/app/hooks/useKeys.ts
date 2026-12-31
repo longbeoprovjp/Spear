@@ -11,6 +11,7 @@ import {
   worksWhileTyping,
 } from '../plugins/spear/keybinds';
 import { CallEmbed } from '../plugins/call';
+import { toggleShare } from '../plugins/spear/gpuShare';
 
 export const useKeys = (): Keys => useSyncExternalStore(subscribeKeys, getKeys);
 
@@ -23,7 +24,7 @@ export const useCallKeys = (embed: CallEmbed, joined: boolean): void => {
   useEffect(() => {
     if (!joined) return undefined;
     const { control } = embed;
-    let held: string | undefined; // push to talk: the key being held
+    let held: { combo: string; code: string } | undefined; // push to talk: the key being held
     let talk: Promise<unknown> = Promise.resolve();
 
     const setMicrophone = (on: boolean) => {
@@ -41,7 +42,7 @@ export const useCallKeys = (embed: CallEmbed, joined: boolean): void => {
     };
     const runOurs = (evt: KeyboardEvent): boolean =>
       run(evt, 'callDeafen', () => control.toggleSound()) ||
-      run(evt, 'callScreen', () => control.toggleScreenshare()) ||
+      run(evt, 'callScreen', () => toggleShare(embed, control.screenshare).catch(() => undefined)) ||
       run(evt, 'callLeave', () => embed.hangup());
 
     const handleKeyDown = (evt: KeyboardEvent) => {
@@ -51,12 +52,12 @@ export const useCallKeys = (embed: CallEmbed, joined: boolean): void => {
       if (run(evt, 'callMute', () => control.toggleMicrophone())) return;
       if (run(evt, 'callVideo', () => control.toggleVideo())) return;
       run(evt, 'callTalk', () => {
-        held = combo;
+        held = { combo, code: evt.code };
         setMicrophone(true);
       });
     };
     const handleRelease = (evt: Event) => {
-      if (!held || (evt instanceof KeyboardEvent && !endsHold(held, evt))) return;
+      if (!held || (evt instanceof KeyboardEvent && !endsHold(held.combo, evt, held.code))) return;
       held = undefined;
       setMicrophone(false);
     };

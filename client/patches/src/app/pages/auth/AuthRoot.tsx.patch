@@ -1,8 +1,25 @@
 diff --git a/src/app/pages/auth/AuthRoot.tsx b/src/app/pages/auth/AuthRoot.tsx
-index 5bd5dec..add4997 100644
+index 5bd5dec..254a281 100644
 --- a/src/app/pages/auth/AuthRoot.tsx
 +++ b/src/app/pages/auth/AuthRoot.tsx
-@@ -138,7 +138,7 @@ export function AuthRoot() {
+@@ -107,9 +107,13 @@ export function AuthRoot() {
+   useEffect(() => {
+     if (!urlEncodedServer || tryDecodeURIComponent(urlEncodedServer) !== server) {
+       navigate(
+-        generatePath(currentAuthPath(location.pathname), {
+-          server: encodeURIComponent(server),
+-        }),
++        {
++          pathname: generatePath(currentAuthPath(location.pathname), {
++            server: encodeURIComponent(server),
++          }),
++          // Spear: keeps ?token= of a signup link
++          search: location.search,
++        },
+         { replace: true }
+       );
+     }
+@@ -138,7 +142,7 @@ export function AuthRoot() {
          <Box grow="Yes" direction="Row" gap="300" alignItems="Center">
            <AuthLogo />
            <Box grow="Yes">
@@ -11,7 +28,7 @@ index 5bd5dec..add4997 100644
            </Box>
            {sessions.length > 0 && (
              <Chip
-@@ -154,17 +154,19 @@ export function AuthRoot() {
+@@ -154,17 +158,19 @@ export function AuthRoot() {
          </Box>
        }
      >

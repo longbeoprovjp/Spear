@@ -33,10 +33,14 @@ export function Pronouns() {
   const [message, setMessage] = useState<{ ok: boolean; text: string }>();
 
   useEffect(() => {
-    fetchPronouns(mx, userId).then((v) => {
-      setSaved(v);
-      setValue(v);
-    });
+    fetchPronouns(mx, userId)
+      .then((v) => {
+        setSaved(v);
+        setValue(v);
+      })
+      .catch(() =>
+        setMessage({ ok: false, text: "Couldn't load your pronouns. Open this page again to retry." })
+      );
   }, [mx, userId]);
 
   const save = async () => {

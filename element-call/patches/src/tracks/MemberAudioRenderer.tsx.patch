@@ -1,5 +1,5 @@
 diff --git a/src/tracks/MemberAudioRenderer.tsx b/src/tracks/MemberAudioRenderer.tsx
-index e18f6fe..8f18a1f 100644
+index e18f6fe..607af6e 100644
 --- a/src/tracks/MemberAudioRenderer.tsx
 +++ b/src/tracks/MemberAudioRenderer.tsx
 @@ -13,7 +13,11 @@ import {
@@ -9,7 +9,7 @@ index e18f6fe..8f18a1f 100644
 -import { useEarpieceAudioConfig } from "../MediaDevicesContext";
 +import { logger } from "matrix-js-sdk/lib/logger";
 +
-+import { elementVolumeWorks, SOUNDBOARD_TRACK, trackLevel$ } from "../livekit/spearVolumes";
++import { deafened$, elementVolumeWorks, SOUNDBOARD_TRACK, trackLevel$ } from "../livekit/spearVolumes";
 +import { getUrlParams } from "../UrlParams";
 +import { useMediaDevices, useEarpieceAudioConfig } from "../MediaDevicesContext";
  import { useBehavior } from "../useBehavior";
@@ -93,11 +93,12 @@ index e18f6fe..8f18a1f 100644
      )
      .map((track) => (
        <TrackAudio
-@@ -150,16 +199,32 @@ const TrackAudio: FC<{
+@@ -150,16 +199,34 @@ const TrackAudio: FC<{
    plugins: AudioPlugins;
  }> = ({ track, muted, plugins }) => {
    const [element, setElement] = useState<HTMLAudioElement | null>(null);
 +  const level = useBehavior(trackLevel$(track));
++  const silent = useBehavior(deafened$) || level === 0;
 +  // Once boosted, keep the node while the slider crosses 100% to avoid gaps.
 +  const [boosted, setBoosted] = useState(false);
 +  if (!boosted && level !== null && (level > 1 || (!elementVolumeWorks && level !== 1)))
@@ -113,11 +114,14 @@ index e18f6fe..8f18a1f 100644
 +    track.setAudioContext(context, boost ? [boost, ...plugins.nodes] : plugins.nodes);
 +  }, [track, context, plugins.nodes, boost]);
    useEffect(() => {
-     if (element === null) return;
+-    if (element === null) return;
++    // Detaching also disconnects LiveKit's gain graph and covers late subscriptions.
++    if (element === null || silent) return;
      track.attach(element);
      controls.setPlaybackStarted();
      return (): void => track.detach(element);
-   }, [track, element]);
+-  }, [track, element]);
++  }, [track, element, silent]);
 +  useEffect(() => {
 +    if (level === null) return;
 +    // LiveKit loses an exact zero on attach. Keep the element muted too.
@@ -127,5 +131,5 @@ index e18f6fe..8f18a1f 100644
    // A live microphone has no captions to offer
    // eslint-disable-next-line jsx-a11y/media-has-caption
 -  return <audio ref={setElement} muted={muted} data-testid="audio" />;
-+  return <audio ref={setElement} muted={muted || level === 0} data-testid="audio" />;
++  return <audio ref={setElement} muted={muted || silent || !!context} data-testid="audio" />;
  };

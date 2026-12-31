@@ -12,7 +12,7 @@ const vite = await createServer({
 after(() => vite.close());
 
 const load = (path) => vite.ssrLoadModule('/src/app/' + path + '.ts');
-const { WATCH_EVENT, expectedPosition, nextWatchState, noteServerTime, parseState, serverNow, watchEventContent, wins } = await load('plugins/spear/watch');
+const { MAX_QUEUE, WATCH_EVENT, addItem, expectedPosition, nextWatchState, noteServerTime, parseState, parseWatchUrl, serverNow, watchEventContent, wins } = await load('plugins/spear/watch');
 const item = { id: 'item', kind: 'youtube', title: 'Item', by: '@local:example.invalid', url: 'video' };
 const state = (seq, ts, extra = {}) => ({
   v: 1,
@@ -99,4 +99,28 @@ test('parseState learns the server\'s time from the event', () => {
   const ts = 9_000_000_000_000;
   parseState({ type: WATCH_EVENT, unsigned: { age: 250 }, content, origin_server_ts: ts, event_id: '$aged' });
   assert.ok(Math.abs(serverNow() - (ts + 250)) < 1000);
+});
+
+test('reads the start time of a YouTube link', () => {
+  const start = (query) => parseWatchUrl(`https://youtu.be/dQw4w9WgXcQ${query}`, '@local:example.invalid').start;
+  assert.equal(start('?t=90'), 90);
+  assert.equal(start('?t=90s'), 90);
+  assert.equal(start('?t=90.5'), 90);
+  assert.equal(start('?t=1m30s'), 90);
+  assert.equal(start('?t=1h2m3s'), 3723);
+  assert.equal(start('?start=45'), 45);
+  assert.equal(start('?t=2h'), 7200);
+  for (const query of ['', '?t=', '?t=soon', '?t=-5']) assert.equal(start(query), undefined);
+});
+
+test('adds an item to the queue, or plays it when nothing is on', () => {
+  const other = (id) => ({ ...item, id });
+  const queue = Array.from({ length: MAX_QUEUE }, (_, i) => other(`q${i}`));
+  const next = { ...other('next'), start: 30 };
+  assert.deepEqual(addItem(undefined, next), { item: next, queue: [], position: 30, playing: true });
+  assert.deepEqual(addItem(state(1, 0, { item, queue: queue.slice(0, 2) }), next), { queue: [...queue.slice(0, 2), next] });
+  assert.equal(addItem(state(1, 0, { item, queue: queue.slice(1) }), next).queue.length, MAX_QUEUE);
+  assert.equal(addItem(state(1, 0, { item, queue }), next), undefined);
+  assert.deepEqual(addItem(state(1, 0, { item, queue: [next, queue[0]] }), next, true).queue, [queue[0]]);
+  assert.equal(addItem(state(1, 0, { item, queue }), next, true).queue.length, MAX_QUEUE);
 });

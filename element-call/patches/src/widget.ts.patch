@@ -1,5 +1,5 @@
 diff --git a/src/widget.ts b/src/widget.ts
-index 32efcba..a7c2e1b 100644
+index 32efcba..700566e 100644
 --- a/src/widget.ts
 +++ b/src/widget.ts
 @@ -19,6 +19,7 @@ import {

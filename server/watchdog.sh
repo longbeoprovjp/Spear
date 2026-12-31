@@ -31,20 +31,23 @@ FAIL_AFTER=${FAIL_AFTER:-3}
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/spear-watchdog
 mkdir -p "$STATE"
 
+# Returns 0 when every configured channel took the message, 2 when only one of them did, 1 when none did.
 notify() { # title, message, priority, tags
-  local ok=1 icon=""
+  local sent=0 failed=0 icon=""
   [[ $4 == rotating_light ]] && icon="🚨 "
   [[ $4 == white_check_mark ]] && icon="✅ "
   if [[ -n $TELEGRAM_BOT_TOKEN && -n $TELEGRAM_CHAT_ID ]]; then
     # The URL (with the token) goes in through stdin, so it never shows in the process list.
     curl -fsS -m 15 -K - --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$icon$1"$'\n'"$2" \
       -d disable_web_page_preview=true >/dev/null 2>&1 \
-      <<<"url = \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\"" || ok=0
+      <<<"url = \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\"" && sent=1 || failed=1
   fi
   if [[ -n $NTFY_URL ]]; then
-    curl -fsS -m 15 -H "Title: $1" -H "Priority: $3" -H "Tags: $4" -d "$2" "$NTFY_URL" >/dev/null 2>&1 || ok=0
+    curl -fsS -m 15 -H "Title: $1" -H "Priority: $3" -H "Tags: $4" -d "$2" "$NTFY_URL" >/dev/null 2>&1 && sent=1 || failed=1
   fi
-  (( ok ))
+  (( failed )) || return 0
+  (( sent )) && return 2
+  return 1
 }
 
 if [[ ${1:-} == --test ]]; then
@@ -54,20 +57,32 @@ if [[ ${1:-} == --test ]]; then
 fi
 
 # check <name> <description> <command...>
+# State per check: the number of failed runs, plus ".alerted" (this outage was reported) or ".pending"
+# (it should have been, but no channel took the message: try again on the next run).
 check() {
   local name=$1 what=$2; shift 2
-  local file="$STATE/$name" fails detail
+  local file="$STATE/$name" alerted="$STATE/$name.alerted" pending="$STATE/$name.pending" fails detail
   fails=$(cat "$file" 2>/dev/null || echo 0)
+  # An outage that began before these two files existed: its alert went out at FAIL_AFTER.
+  if (( fails >= FAIL_AFTER )) && [[ ! -e $alerted && ! -e $pending ]]; then
+    : > "$alerted"
+  fi
   if detail=$("$@" 2>&1); then
-    if (( fails >= FAIL_AFTER )); then
+    if [[ -e $alerted ]]; then
       notify "Spear: $what is back" "Recovered after $fails failed checks (checked from the $ROLE)." default white_check_mark
     fi
+    rm -f "$alerted" "$pending"
     echo 0 > "$file"
   else
     fails=$((fails + 1))
     echo "$fails" > "$file"
-    if (( fails == FAIL_AFTER )); then
+    if (( fails >= FAIL_AFTER )) && [[ ! -e $alerted ]]; then
+      : > "$pending"
       notify "Spear: $what is DOWN" "Failed $fails checks in a row (checked from the $ROLE). ${detail:0:300}" urgent rotating_light
+      if (( $? != 1 )); then
+        : > "$alerted"
+        rm -f "$pending"
+      fi
     fi
   fi
 }
@@ -88,7 +103,9 @@ case $ROLE in
     check public "the public address (relay or DNS)" https_ok "https://$DOMAIN/_matrix/client/versions"
     check containers "a server container" bash -c '
       cd "$HOME/Spear/server" || exit 1
-      down=$(docker compose ps --all --format "{{.Service}} {{.State}}" | awk "\$2 != \"running\" {print \$1}")
+      ps=$(docker compose ps --all --format "{{.Service}} {{.State}} {{.ExitCode}}") || { echo "docker compose ps failed"; exit 1; }
+      # An "-init" service runs once and ends by itself: only a failed one counts.
+      down=$(printf "%s\n" "$ps" | awk "\$1 ~ /-init\$/ && \$2 == \"exited\" && \$3 == \"0\" {next} \$2 != \"running\" {print \$1}")
       [[ -z $down ]] || { echo "not running: $down"; exit 1; }'
     check disk "disk space" bash -c '
       used=$(df --output=pcent / | tail -1 | tr -dc 0-9)

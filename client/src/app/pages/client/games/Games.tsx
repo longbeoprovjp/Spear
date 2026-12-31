@@ -217,7 +217,7 @@ function GameTile({
   const [copied, setCopied] = useState<number | null>(null);
   const [info, setInfo] = useState(false);
   const busy = sending || BUSY.includes(game.status);
-  const running = game.status === 'running';
+  const running = game.status === 'running' || (game.status === 'error' && game.up === true);
 
   const act = async (action: 'start' | 'stop') => {
     setSending(true);
@@ -563,6 +563,7 @@ export function Games() {
   const mx = useClient();
   const [games, setGames] = useState<Game[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<GameKind>('all');
 
@@ -578,10 +579,11 @@ export function Games() {
   useEffect(() => pollGames(refresh), [refresh]);
 
   const onAction = async (id: string, action: 'start' | 'stop') => {
+    setActionError(null);
     try {
       await setGameRunning(mx, id, action);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setActionError(e instanceof Error ? e.message : String(e));
     }
     await refresh();
   };
@@ -627,6 +629,11 @@ export function Games() {
       {kind !== 'play' && (!query.trim() || servers.length > 0) && (
         <Text size="H5" style={{ marginTop: config.space.S400 }}>
           Game servers
+        </Text>
+      )}
+      {kind !== 'play' && actionError && (
+        <Text size="T300" style={{ color: 'var(--tc-critical-normal, #c33)' }}>
+          {actionError}
         </Text>
       )}
       {kind !== 'play' && error && (

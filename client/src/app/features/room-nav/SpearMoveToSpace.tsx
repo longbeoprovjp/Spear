@@ -100,9 +100,13 @@ const ownersOf = (mx: MatrixClient, room: Room): string[] => {
 const displayName = (room: Room, userId: string) =>
   ObjectReader.string(room.ct.memberCache.getMember(room.roomId, userId)?.event.content, 'displayname') ?? userId.slice(1).split(':')[0];
 
-const approvalFor = (room: Room, key: string): Approval | undefined => {
-  const content = room.ct.state.join.spearMoves.read.find((item) => item.roomId === room.roomId && item.event.state_key === key)?.event.content as Partial<Approval> | undefined;
-  return content && typeof content.approved === 'boolean' ? (content as Approval) : undefined;
+/** The owner's answer to this person for this destination. Older answers have only the destination as key. */
+const approvalFor = (room: Room, space: string, person: string): Approval | undefined => {
+  const events = room.ct.state.join.spearMoves.read.filter((item) => item.roomId === room.roomId);
+  const content = events.find((item) => item.event.state_key === `${space} ${person}`)?.event.content as Partial<Approval> | undefined;
+  if (content && typeof content.approved === 'boolean') return content as Approval;
+  const oldContent = events.find((item) => item.event.state_key === space)?.event.content as Partial<Approval> | undefined;
+  return oldContent && oldContent.for === person && typeof oldContent.approved === 'boolean' ? oldContent as Approval : undefined;
 };
 
 /** Move requests in the loaded part of the room's history that the owner hasn't answered yet. */
@@ -120,7 +124,7 @@ const pendingRequests = (room: Room, me: string, events: TimelineEvent[]): MoveR
         spaceName: String(req.space_name ?? 'a space'),
       });
     });
-  return [...latest.values()].filter((r) => approvalFor(room, r.space)?.request !== r.eventId);
+  return [...latest.values()].filter((r) => approvalFor(room, r.space, r.sender)?.request !== r.eventId);
 };
 
 /** Waits (up to 10 s) until our own sync shows the room under its new space, or under none. */
@@ -185,7 +189,7 @@ function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: (
   const blockedSpace = leaving.find((s) => !canSendState(mx, s, StateEvent.SpaceChild, me));
 
   // Encrypted rooms: does someone other than the owner have the owner's OK for this destination?
-  const approval = approvalFor(room, choice);
+  const approval = approvalFor(room, choice, me);
   const approvedForMe = approval?.approved === true && approval.for === me;
   const declinedForMe = approval?.approved === false && approval.for === me;
   const needsOwner = kind === 'encrypted' && !isOwner && !approvedForMe;
@@ -252,17 +256,25 @@ function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: (
     useCallback(
       async (req, approved) => {
         const content: Approval = { approved, for: req.sender, by: me, request: req.eventId };
-        await putState(mx,room.roomId, APPROVAL as any, content, req.space);
+        // One answer per person. The destination comes first: Matrix refuses other people's keys that start with @.
+        await putState(mx,room.roomId, APPROVAL as any, content, `${req.space} ${req.sender}`).catch((e) => {
+          throw new Error(`Couldn't answer. ${e instanceof Error ? e.message : String(e)}`);
+        });
+        setRequests((rs) => rs.filter((r) => r.eventId !== req.eventId));
         const who = displayName(room, req.sender);
         const body = approved
           ? `${who}: OK to move ${room.name} to ${req.spaceName}. Open this room's ⋯ menu → Move to Space to finish.`
           : `${who}: ${room.name} stays where it is (move to ${req.spaceName} declined).`;
-        await sendEvent(mx, room.roomId, 'm.room.message', {
-          msgtype: 'm.text',
-          body,
-          'm.mentions': { user_ids: [req.sender] },
-        } as any);
-        setRequests((rs) => rs.filter((r) => r.eventId !== req.eventId));
+        try {
+          await sendEvent(mx, room.roomId, 'm.room.message', {
+            msgtype: 'm.text',
+            body,
+            'm.mentions': { user_ids: [req.sender] },
+          } as any);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          throw new Error(`Your answer is saved, but ${who} could not be told: ${reason}`);
+        }
       },
       [mx, me, room]
     )
@@ -300,7 +312,7 @@ function MoveToSpaceDialog({ room, requestClose }: { room: Room; requestClose: (
   } else if (askState.status === AsyncStatus.Error) {
     error = `Couldn't send the request. ${askState.error.message}`;
   } else if (answerState.status === AsyncStatus.Error) {
-    error = `Couldn't answer. ${answerState.error.message}`;
+    error = answerState.error.message;
   }
 
   const option = (id: string, label: string, space?: Room) => {

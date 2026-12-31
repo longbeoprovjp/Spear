@@ -144,13 +144,18 @@ function toBase64(buf: ArrayBuffer): string {
   return btoa(bin);
 }
 
+// Counts Stop presses per call so a play still downloading can be dropped.
+const stopCounts = new WeakMap<CallEmbed, number>();
+
 /** Plays a sound into the current call (handled by our Element Call fork). */
 export async function playSoundInCall(
   mx: ClientContext,
   callEmbed: CallEmbed,
   sound: Sound
 ): Promise<void> {
+  const stops = stopCounts.get(callEmbed) ?? 0;
   const audio = toBase64(await getSoundBytes(mx, sound.id));
+  if ((stopCounts.get(callEmbed) ?? 0) !== stops) return;
   const reply = (await callEmbed.call.transport.send(PLAY_SOUND_ACTION, {
     audio,
     name: sound.name,
@@ -160,6 +165,7 @@ export async function playSoundInCall(
 
 /** Stops every soundboard clip you started in this call (for everyone). */
 export async function stopSoundsInCall(callEmbed: CallEmbed): Promise<void> {
+  stopCounts.set(callEmbed, (stopCounts.get(callEmbed) ?? 0) + 1);
   await callEmbed.call.transport.send(STOP_SOUNDS_ACTION, {});
 }
 
@@ -167,6 +173,8 @@ export async function stopSoundsInCall(callEmbed: CallEmbed): Promise<void> {
 export type RelayReport = {
   generated: number;
   ssh: {
+    /** The relay couldn't read its SSH log: the numbers below are incomplete. */
+    error?: string;
     failed_24h: number;
     failed_last_hour: number;
     addresses: number;

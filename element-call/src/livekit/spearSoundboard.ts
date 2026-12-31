@@ -11,12 +11,13 @@ import { type IWidgetApiRequest } from "matrix-widget-api";
 import {
   type LocalTrackPublication,
   type Room as LivekitRoom,
+  RoomEvent,
   Track,
 } from "livekit-client";
 import { logger } from "matrix-js-sdk/lib/logger";
 
 import { widget } from "../widget";
-import { SOUNDBOARD_TRACK, soundboardLevel$ } from "./spearVolumes";
+import { deafened$, SOUNDBOARD_TRACK, soundboardLevel$ } from "./spearVolumes";
 
 export const SPEAR_PLAY_SOUND_ACTION = "io.spear.play_sound";
 export const SPEAR_STOP_SOUNDS_ACTION = "io.spear.stop_sounds";
@@ -49,9 +50,21 @@ let stops = 0;
 const active = new Set<AudioBufferSourceNode>();
 
 // The sender's own soundboard volume also counts for their own clips, while they play.
-soundboardLevel$.subscribe((level) => {
-  if (localBus) localBus.gain.value = LOCAL_GAIN * level;
-});
+function updateLocalGain(): void {
+  if (localBus)
+    localBus.gain.value = deafened$.value ? 0 : LOCAL_GAIN * soundboardLevel$.value;
+}
+soundboardLevel$.subscribe(updateLocalGain);
+deafened$.subscribe(updateLocalGain);
+
+async function followSpeaker(kind: MediaDeviceKind, id: string): Promise<void> {
+  if (kind !== "audiooutput" || !ctx || !("setSinkId" in ctx)) return;
+  try {
+    await (ctx.setSinkId as (id: string) => Promise<void>)(id === "default" ? "" : id);
+  } catch (e) {
+    logger.warn("Can't change the speaker for soundboard clips", e);
+  }
+}
 
 /** Stops every clip this person started; they stop for everyone in the call. */
 function stopAll(): number {
@@ -96,8 +109,10 @@ for (const type of ["pointerdown", "keydown", "touchstart"]) {
 
 /** Called by Publisher when a call connects/disconnects. */
 export function attachSoundboardRoom(lkRoom: LivekitRoom): void {
-  if (room && room !== lkRoom) detachSoundboardRoom(room);
+  if (room === lkRoom) return;
+  if (room) detachSoundboardRoom(room);
   room = lkRoom;
+  room.on(RoomEvent.ActiveDeviceChanged, followSpeaker);
   listenForSounds();
 }
 
@@ -132,6 +147,7 @@ function listenForSounds(): void {
 
 export function detachSoundboardRoom(lkRoom: LivekitRoom): void {
   if (room !== lkRoom) return;
+  lkRoom.off(RoomEvent.ActiveDeviceChanged, followSpeaker);
   const pub = publication;
   publication = undefined;
   publishing = undefined;
@@ -150,10 +166,11 @@ export function detachSoundboardRoom(lkRoom: LivekitRoom): void {
 async function ensurePublished(lkRoom: LivekitRoom): Promise<AudioContext> {
   if (!ctx || ctx.state === "closed") {
     ctx = new AudioContext();
+    void followSpeaker("audiooutput", lkRoom.getActiveDevice("audiooutput") ?? "");
     mixBus = ctx.createGain();
     mixBus.gain.value = SEND_GAIN;
     localBus = ctx.createGain();
-    localBus.gain.value = LOCAL_GAIN * soundboardLevel$.value;
+    updateLocalGain();
     localBus.connect(ctx.destination);
     publication = undefined;
     publishing = undefined;

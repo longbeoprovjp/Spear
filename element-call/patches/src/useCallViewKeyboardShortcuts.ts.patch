@@ -1,5 +1,5 @@
 diff --git a/src/useCallViewKeyboardShortcuts.ts b/src/useCallViewKeyboardShortcuts.ts
-index 27d9bc5..3a227a0 100644
+index 27d9bc5..e6d32f3 100644
 --- a/src/useCallViewKeyboardShortcuts.ts
 +++ b/src/useCallViewKeyboardShortcuts.ts
 @@ -10,6 +10,7 @@ import { logger } from "matrix-js-sdk/lib/logger";
@@ -51,7 +51,7 @@ index 27d9bc5..3a227a0 100644
  ): void {
 -  const spacebarHeld = useRef(false);
    const rootElement = useRootElement();
-+  const heldCombo = useRef<string | null>(null);
++  const held = useRef<{ combo: string; code: string } | null>(null);
  
    // Listened for on the root rather than on what has focus, so that the user
    // need not focus anything in particular for a shortcut to work: a key pressed
@@ -83,8 +83,8 @@ index 27d9bc5..3a227a0 100644
 -          if (!spacebarHeld.current) {
 -            spacebarHeld.current = true;
 -            logger.info("Keyboard shortcut: push to talk pressed");
-+          if (heldCombo.current === null) {
-+            heldCombo.current = combo;
++          if (!event.repeat && held.current === null) {
++            held.current = { combo, code: event.code };
              setAudioEnabled?.(true);
            }
 -        } else if (event.key === "h") {
@@ -122,7 +122,7 @@ index 27d9bc5..3a227a0 100644
          }
        },
        [
-@@ -153,12 +168,9 @@ export function useCallViewKeyboardShortcuts(
+@@ -153,12 +168,10 @@ export function useCallViewKeyboardShortcuts(
      rootElement,
      "keyup",
      useCallback(
@@ -133,12 +133,13 @@ index 27d9bc5..3a227a0 100644
 -            logger.info("Keyboard shortcut: push to talk released");
 -          spacebarHeld.current = false;
 +      (event: KeyboardEvent): void => {
-+        if (heldCombo.current !== null && endsHold(heldCombo.current, event)) {
-+          heldCombo.current = null;
++        const key = held.current;
++        if (key && endsHold(key.combo, event, key.code)) {
++          held.current = null;
            setAudioEnabled?.(false);
          }
        },
-@@ -170,11 +182,11 @@ export function useCallViewKeyboardShortcuts(
+@@ -170,11 +183,11 @@ export function useCallViewKeyboardShortcuts(
    useEventTarget(
      window,
      "blur",
@@ -147,8 +148,8 @@ index 27d9bc5..3a227a0 100644
 -        spacebarHeld.current = false;
 -        setAudioEnabled?.(true);
 +    useCallback((): void => {
-+      if (heldCombo.current !== null) {
-+        heldCombo.current = null;
++      if (held.current !== null) {
++        held.current = null;
 +        setAudioEnabled?.(false);
        }
 -    }, [setAudioEnabled, spacebarHeld]),

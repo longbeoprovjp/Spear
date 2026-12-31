@@ -268,6 +268,23 @@ impl Matrix {
         .map(|_| ())
     }
 
+    /// Removes everyone else from a room. Fails when someone may still be in it because the chat
+    /// server didn't answer properly; a room the bot can't manage any more counts as done.
+    async fn empty_room(&self, room: &str, reason: &str) -> Result<(), String> {
+        let no_access = |e: &str| e.contains("M_FORBIDDEN") || e.contains("M_NOT_FOUND");
+        let members = match self.members(room).await {
+            Err(e) if no_access(&e) => return Ok(()),
+            members => members?,
+        };
+        for m in members.iter().filter(|m| **m != self.user_id) {
+            match self.kick(room, m, reason).await {
+                Err(e) if !no_access(&e) => return Err(e),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     /// Joined and invited users of a room.
     async fn members(&self, room: &str) -> Result<Vec<String>, String> {
         let v = self
@@ -730,12 +747,16 @@ impl Bots {
         true
     }
 
-    pub async fn post(&self, room: &str, text: &str, html: &str) {
-        if let Some(bot) = &self.matrix {
-            if let Err(e) = bot.notice(room, text, html).await {
-                eprintln!("bots: posting to {room} failed: {e}");
-            }
+    /// Posts a notice; false when it couldn't be sent.
+    pub async fn post(&self, room: &str, text: &str, html: &str) -> bool {
+        let Some(bot) = &self.matrix else {
+            return false;
+        };
+        if let Err(e) = bot.notice(room, text, html).await {
+            eprintln!("bots: posting to {room} failed: {e}");
+            return false;
         }
+        true
     }
 }
 
@@ -791,7 +812,7 @@ fn steam_bot_name(display: Option<&str>, user: &str) -> String {
     format!("{}'s Steam", who.trim_end())
 }
 
-fn new_id() -> String {
+pub(crate) fn new_id() -> String {
     let mut b = [0u8; 8];
     rand::rng().fill_bytes(&mut b);
     b.iter().map(|x| format!("{x:02x}")).collect()
@@ -1127,6 +1148,16 @@ pub async fn remove(
             "only the person who set up this tracker can delete it",
         ));
     }
+    // Everyone out of the room first: if that fails, the tracker stays, so it can be deleted again.
+    let room = store.trackers[idx].room_id.clone();
+    bot.empty_room(&room, "This tracker was deleted")
+        .await
+        .map_err(|e| {
+            err(
+                StatusCode::BAD_GATEWAY,
+                &format!("couldn't close the tracker's room, please try again: {e}"),
+            )
+        })?;
     let t = store.trackers.remove(idx);
     if t.visibility == Visibility::Shared {
         let _ = bots.link_space(&mut store, &t.room_id, false).await;
@@ -1137,12 +1168,6 @@ pub async fn remove(
     if let (Some(c), Some(uuid)) = (&bots.changes, t.config["watch"].as_str()) {
         if let Err(e) = c.delete(uuid).await {
             eprintln!("bots: couldn't delete watch of tracker {}: {e}", t.id);
-        }
-    }
-    // Close the room: everyone out, then the bot leaves, so it disappears from everyone's list.
-    for m in bot.members(&t.room_id).await.unwrap_or_default() {
-        if m != bot.user_id {
-            let _ = bot.kick(&t.room_id, &m, "This tracker was deleted").await;
         }
     }
     let _ = bot.leave(&t.room_id).await;
@@ -1237,6 +1262,124 @@ pub async fn steam_join(Query(q): Query<SteamJoin>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
+
+    /// A chat server that answers each request with what `answer` gives for its first line, and
+    /// passes those lines on.
+    fn chat_server(
+        answer: fn(&str) -> (u16, &'static str),
+    ) -> (String, std::sync::mpsc::Receiver<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut buf = [0; 8192];
+                let n = stream.read(&mut buf).unwrap();
+                let text = String::from_utf8_lossy(&buf[..n]).to_string();
+                let line = text.lines().next().unwrap_or_default().to_string();
+                let (status, body) = answer(&line);
+                let _ = tx.send(line); // before the answer, so the test sees every request
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} x\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        (addr, rx)
+    }
+
+    const MEMBERS: &str = r#"{"chunk":[
+        {"state_key":"@bot:chat.example","content":{"membership":"join"}},
+        {"state_key":"@kai:chat.example","content":{"membership":"join"}},
+        {"state_key":"@mia:chat.example","content":{"membership":"leave"}},
+        {"state_key":"@lee:chat.example","content":{"membership":"invite"}}]}"#;
+    const WHOAMI: (u16, &str) = (200, r#"{"user_id":"@bot:chat.example"}"#);
+    const DOWN: (u16, &str) = (503, r#"{"errcode":"M_UNKNOWN","error":"down"}"#);
+    const DENIED: (u16, &str) = (403, r#"{"errcode":"M_FORBIDDEN","error":"no"}"#);
+
+    async fn empty_room(answer: fn(&str) -> (u16, &'static str)) -> (Result<(), String>, usize) {
+        let (addr, lines) = chat_server(answer);
+        let bot = Matrix::connect(&addr, "t".into()).await.unwrap();
+        let result = bot.empty_room("!room:chat.example", "gone").await;
+        let kicks = lines.try_iter().filter(|l| l.contains("/kick")).count();
+        (result, kicks)
+    }
+
+    #[tokio::test]
+    async fn empties_a_room() {
+        let (result, kicks) = empty_room(|line| match line {
+            l if l.contains("whoami") => WHOAMI,
+            l if l.contains("/members") => (200, MEMBERS),
+            _ => (200, "{}"),
+        })
+        .await;
+        assert_eq!((result, kicks), (Ok(()), 2));
+    }
+
+    #[tokio::test]
+    async fn an_outage_while_emptying_a_room_is_an_error() {
+        let (result, kicks) = empty_room(|line| match line {
+            l if l.contains("whoami") => WHOAMI,
+            _ => DOWN,
+        })
+        .await;
+        assert!(result.is_err());
+        assert_eq!(kicks, 0);
+        let (result, _) = empty_room(|line| match line {
+            l if l.contains("whoami") => WHOAMI,
+            l if l.contains("/members") => (200, MEMBERS),
+            _ => DOWN,
+        })
+        .await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_room_the_bot_is_not_in_counts_as_empty() {
+        let (result, _) = empty_room(|line| match line {
+            l if l.contains("whoami") => WHOAMI,
+            _ => DENIED,
+        })
+        .await;
+        assert_eq!(result, Ok(()));
+        // Someone who left in the meantime can't be removed any more.
+        let (result, kicks) = empty_room(|line| match line {
+            l if l.contains("whoami") => WHOAMI,
+            l if l.contains("/members") => (200, MEMBERS),
+            _ => DENIED,
+        })
+        .await;
+        assert_eq!((result, kicks), (Ok(()), 2));
+    }
+
+    #[tokio::test]
+    async fn post_says_whether_it_was_sent() {
+        let mut bots = Bots::for_tests("chat.example");
+        assert!(!bots.post("!room:chat.example", "hi", "hi").await);
+        for (answer, sent) in [
+            (
+                (|l| if l.contains("whoami") { WHOAMI } else { DOWN }) as fn(&str) -> _,
+                false,
+            ),
+            (
+                |l| {
+                    if l.contains("whoami") {
+                        WHOAMI
+                    } else {
+                        (200, "{}")
+                    }
+                },
+                true,
+            ),
+        ] {
+            let (addr, _lines) = chat_server(answer);
+            bots.matrix = Some(Matrix::connect(&addr, "t".into()).await.unwrap());
+            assert_eq!(bots.post("!room:chat.example", "hi", "hi").await, sent);
+        }
+    }
 
     #[tokio::test]
     async fn save_refuses_unreadable_store() {

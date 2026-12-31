@@ -299,7 +299,18 @@ const openGif = async (file: File): Promise<Source | undefined> => {
   }
 };
 
+/** Why these files can't be opened together, if they can't. */
+export const selectionProblem = (files: File[]): string | undefined => {
+  const videos = files.filter((file) => file.type.startsWith('video/'));
+  if (videos.length === 0 || files.length === 1) return undefined;
+  if (videos.length === files.length) return 'Pick one video at a time.';
+  return 'Pick either one video or pictures, not both.';
+};
+
 export const openSource = async (files: File[]): Promise<Source> => {
+  const problem = selectionProblem(files);
+  if (problem) throw new Error(problem);
+
   const first = files[0];
   if (!first) throw new Error('Choose a picture or a video.');
   if (first.type.startsWith('video/')) return openVideo(first);

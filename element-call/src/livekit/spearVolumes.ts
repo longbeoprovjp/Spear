@@ -24,6 +24,11 @@ export const SOUNDBOARD_TRACK = "soundboard";
 /** The loudest a voice can get, as a multiplier. */
 export const MAX_VOICE_LEVEL = MAX_VOICE / 100;
 
+const isDeafened = (): boolean =>
+  document.documentElement.hasAttribute("data-spear-deafened");
+export const deafened$ = new BehaviorSubject(isDeafened());
+document.addEventListener("spear-sound", () => deafened$.next(isDeafened()));
+
 const volumes$ = new BehaviorSubject<Volumes>(getVolumes());
 subscribeVolumes(() => volumes$.next(getVolumes()));
 

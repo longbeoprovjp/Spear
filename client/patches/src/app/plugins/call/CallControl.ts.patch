@@ -1,0 +1,17 @@
+diff --git a/src/app/plugins/call/CallControl.ts b/src/app/plugins/call/CallControl.ts
+index 88c929c..ecb9b5e 100644
+--- a/src/app/plugins/call/CallControl.ts
++++ b/src/app/plugins/call/CallControl.ts
+@@ -190,10 +190,8 @@ export class CallControl implements CallControlState, Disposable {
+   private setSound(sound: boolean): void {
+     const callDocument = this.iframe.contentDocument ?? this.iframe.contentWindow?.document;
+     if (callDocument) {
+-      callDocument.querySelectorAll('audio').forEach((el) => {
+-        // eslint-disable-next-line no-param-reassign
+-        el.muted = !sound;
+-      });
++      callDocument.documentElement.toggleAttribute('data-spear-deafened', !sound);
++      callDocument.dispatchEvent(new Event('spear-sound'));
+     }
+   }
+ 

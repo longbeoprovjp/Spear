@@ -46,7 +46,12 @@ prepare() {
     echo "Delete it to start over." >&2
     exit 1
   fi
-  mkdir -p "$work"
+  # Built next to it and renamed at the end, so an unfinished checkout is never taken for a finished one.
+  final=$work
+  mkdir -p "$(dirname "$final")"
+  work=$(mktemp -d "$final.XXXXXX")
+  trap 'rm -rf "$work"' EXIT
+  chmod 755 "$work"
   git -C "$work" init -q
   git -C "$work" fetch -q --depth 1 "$REPO" "$COMMIT"
   git -C "$work" -c advice.detachedHead=false checkout -q FETCH_HEAD
@@ -57,11 +62,16 @@ prepare() {
     done
   fi
   overlay_files | (cd "$src" && tar -cf - -T -) | (cd "$work" && tar -xf -)
-  echo "$name ($TAG) ready in $work"
+  mv "$work" "$final"
+  echo "$name ($TAG) ready in $final"
 }
 
 save() {
   [ -d "$work/.git" ] || { echo "nothing to save: $work does not exist" >&2; exit 1; }
+  # Saving a checkout that is broken or of another version would delete our patches.
+  [ "$(git -C "$work" rev-parse -q --verify HEAD)" = "$COMMIT" ] && [ -f "$work/package.json" ] ||
+    { echo "not saved: $work isn't a finished checkout of $TAG ($COMMIT)" >&2; exit 1; }
+  git -C "$work" diff --quiet HEAD || [ $? = 1 ] || { echo "not saved: git diff failed in $work" >&2; exit 1; }
   rm -rf "$src/patches"
   write_patches "$src/patches"
   [ -d "$src/patches" ] && [ -z "$(ls -A "$src/patches")" ] && rmdir "$src/patches"

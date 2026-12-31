@@ -41,9 +41,10 @@
 
 	# Access log for the Security page (Settings -> Security, admins only; api/src/security.rs).
 	# Only requests that don't come from a signed-in Spear session are logged: bots, scanners,
-	# login attempts. Friends' chat traffic carries an access token and is skipped, and so are
-	# call connections (/rtc carries a call token in its URL). Caddy leaves out cookies and
-	# Authorization headers itself. Rolled at 20 MiB, 10 files kept.
+	# login attempts. Friends' chat traffic carries an access token ("Bearer ...") and is skipped
+	# without checking the token; other Authorization headers and all sign-ins are logged. Call
+	# connections are skipped too (/rtc carries a call token in its URL). Caddy leaves out cookies
+	# and Authorization headers itself. Rolled at 20 MiB, 10 files kept.
 	log {
 		output file /var/log/caddy/access.log {
 			roll_size 20MiB
@@ -53,7 +54,10 @@
 		}
 		format json
 	}
-	@authed header Authorization *
+	@authed {
+		header Authorization "Bearer *"
+		not path /_matrix/client/*/login
+	}
 	log_skip @authed
 	@call_signal path /rtc* /twirp/*
 	log_skip @call_signal
